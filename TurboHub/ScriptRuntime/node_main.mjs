@@ -494,7 +494,7 @@ function forwardMediaRequest(req, res, session) {
     }
     const targetIsLoopback = isLoopbackHost(parsed.hostname);
     const headers = {};
-    if (!targetIsLoopback) {
+    if (hops > 0 || !targetIsLoopback) {
       Object.assign(headers, session.fallbackHeaders || {});
       Object.assign(headers, session.headers || {});
     } else if (Object.keys(session.headers || {}).length > 0) {
