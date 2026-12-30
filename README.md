@@ -12,6 +12,7 @@
 - 系统要求：iOS 26.0 或更高版本。
 - 文件也在仓库根目录：`TurboHub-unsigned.ipa`。
 - SHA-256：`fcf7617dea18c8445d6d5aa2b5caa10e3e63bb916131de6ce5edbe0b5edbfa85`
+- 最新播放交接修复版由 GitHub Actions 构建后自动写回仓库根目录并更新上面的大小与 SHA-256；如果此处仍是旧值，说明自动构建还在排队。
 - 也可以直接在 FreeMilk 里点 **Run** 在云模拟器中运行；GitHub Releases 的自动构建发布由 Actions 生成。
 
 ## 已实现功能

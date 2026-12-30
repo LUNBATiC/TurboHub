@@ -91,6 +91,11 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           set -e
+          REMOTE_MAIN=$(git ls-remote origin refs/heads/main | awk '{print $1}')
+          if [ "$REMOTE_MAIN" != "$GITHUB_SHA" ]; then
+            echo "main has advanced to $REMOTE_MAIN; a newer workflow run will publish the IPA"
+            exit 0
+          fi
           cp build/TurboHub-unsigned.ipa TurboHub-unsigned.ipa
           python3 - <<'PY'
           import hashlib
