@@ -11,7 +11,7 @@
 - 这是**未签名**开发包，需要用 AltStore、Sideloadly、ESign、TrollStore 等工具自签后安装。
 - 系统要求：iOS 26.0 或更高版本。
 - 文件也在仓库根目录：`TurboHub-unsigned.ipa`。
-- SHA-256：`c31077f3fb300c742e5d33e01576e41b5f483b2ff57f79d165720d28ed5c03bf`
+- SHA-256：`511e5ca387aabb6a20d06f33dc9a57ad51369b7ef20b98e74084ccf03c1aaaa9`
 - 当前仓库根目录的 IPA 已包含播放交接修复；GitHub Actions 会在每次代码变更后重新构建并自动更新这里的大小与 SHA-256。
 - 也可以直接在 FreeMilk 里点 **Run** 在云模拟器中运行；GitHub Releases 的自动构建发布由 Actions 生成。
 
