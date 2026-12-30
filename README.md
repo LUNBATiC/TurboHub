@@ -6,13 +6,13 @@
 
 ## 下载安装包
 
-**[下载 TurboHub-unsigned.ipa](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHub-unsigned.ipa)**（22.8 MB）
+**[下载 TurboHub-unsigned.ipa](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHub-unsigned.ipa)**（22.9 MB）
 
 - 这是**未签名**开发包，需要用 AltStore、Sideloadly、ESign、TrollStore 等工具自签后安装。
 - 系统要求：iOS 26.0 或更高版本。
 - 文件也在仓库根目录：`TurboHub-unsigned.ipa`。
-- SHA-256：`fcf7617dea18c8445d6d5aa2b5caa10e3e63bb916131de6ce5edbe0b5edbfa85`
-- 最新播放交接修复版由 GitHub Actions 构建后自动写回仓库根目录并更新上面的大小与 SHA-256；如果此处仍是旧值，说明自动构建还在排队。
+- SHA-256：`c31077f3fb300c742e5d33e01576e41b5f483b2ff57f79d165720d28ed5c03bf`
+- 当前仓库根目录的 IPA 已包含播放交接修复；GitHub Actions 会在每次代码变更后重新构建并自动更新这里的大小与 SHA-256。
 - 也可以直接在 FreeMilk 里点 **Run** 在云模拟器中运行；GitHub Releases 的自动构建发布由 Actions 生成。
 
 ## 已实现功能
