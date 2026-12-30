@@ -4,27 +4,21 @@ import SwiftUI
 
 enum ExternalPlayerID: String, CaseIterable, Identifiable, Codable {
     case infuse
-    case vidhub
     case senplayer
-    case vlc
 
     var id: String { rawValue }
 
     var displayName: String {
         switch self {
         case .infuse: return "Infuse"
-        case .vidhub: return "VidHub"
         case .senplayer: return "SenPlayer"
-        case .vlc: return "VLC"
         }
     }
 
     var iconName: String {
         switch self {
         case .infuse: return "play.tv.fill"
-        case .vidhub: return "play.rectangle.fill"
         case .senplayer: return "play.square.stack.fill"
-        case .vlc: return "cone.fill"
         }
     }
 
@@ -32,23 +26,21 @@ enum ExternalPlayerID: String, CaseIterable, Identifiable, Codable {
     var probeScheme: String {
         switch self {
         case .infuse: return "infuse"
-        case .vidhub: return "open-vidhub"
         case .senplayer: return "senplayer"
-        case .vlc: return "vlc-x-callback"
         }
     }
 
     /// Whether the public interface returns a playback position that can honestly be saved.
     var supportsProgressCallback: Bool {
         switch self {
-        case .infuse, .vidhub: return true
-        case .senplayer, .vlc: return false
+        case .infuse: return true
+        case .senplayer: return false
         }
     }
 
     var supportsAnyCallback: Bool {
         switch self {
-        case .infuse, .vidhub, .vlc: return true
+        case .infuse: return true
         case .senplayer: return false
         }
     }
@@ -60,13 +52,18 @@ enum ExternalPlayerID: String, CaseIterable, Identifiable, Codable {
     var interfaceSummary: String {
         switch self {
         case .infuse:
-            return "infuse://x-callback-url/play · 退出时 x-success 返回 lastPlayedUrl 与 position"
-        case .vidhub:
-            return "open-vidhub://x-callback-url/play · x-success 返回 position、duration、status"
+            return "infuse://x-callback-url/play?url=… · 支持 filename、position、sub；退出时 x-success 返回 lastPlayedUrl 与 position"
         case .senplayer:
-            return "senplayer://x-callback-url/play?url= · 公开可用参数只有 url，不记录进度"
-        case .vlc:
-            return "vlc-x-callback://x-callback-url/stream · x-success 可返回，但不包含播放位置"
+            return "senplayer://x-callback-url/play?url=… · 公开接口只接收单个 url，不回传进度"
+        }
+    }
+
+    var engineSummary: String {
+        switch self {
+        case .infuse:
+            return "Firecore 自研播放引擎：原生支持 MKV、MP4、MOV、ISO 蓝光原盘、HDR / Dolby Vision 与常见音轨；从 HTTP 地址读取时不会附带第三方 App 的自定义请求头。"
+        case .senplayer:
+            return "苹果原生渲染链路 + 自研解复用/FFmpeg 架构：支持 MKV、MP4、MOV、ISO 蓝光原盘、4K / 8K、HDR / Dolby Vision 与全景声；通过 URL Scheme 只接收一个媒体地址。"
         }
     }
 
@@ -74,12 +71,8 @@ enum ExternalPlayerID: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .infuse:
             return "依据 Firecore 官方《API for Third-Party Apps & Services》（Infuse 8.4.7+）。"
-        case .vidhub:
-            return "依据 VidHub 官方《第三方应用和服务如何调用 VidHub API 播放影片》新版 /play。"
         case .senplayer:
-            return "依据公开的 senplayer://x-callback-url/play?url= 调用格式；未验证到官方进度回调文档，因此不伪造进度。"
-        case .vlc:
-            return "依据 VLC for iOS 公开的 vlc-x-callback://x-callback-url/stream 接口；只接收返回事件，不写进度。"
+            return "依据公开的 senplayer://x-callback-url/play?url= 调用格式与 App Store 功能说明；未验证到公开的进度回调字段，因此不伪造进度。"
         }
     }
 }
@@ -107,16 +100,15 @@ enum ExternalPlayerAdapter {
     }
 
     static func callbackURLs(requestID: UUID, player: ExternalPlayerID) -> PlayerCallbackURLs {
+        // Keep identifying data in the path (not a query string): Infuse percent-encodes a callback URL's own query
+        // when it is passed as x-error/x-success and then appends its parameters, which makes query-based ids
+        // unreadable in the returned URL. Path segments survive that round trip.
         func make(_ action: String) -> URL {
             var components = URLComponents()
             components.scheme = "turbohub"
             components.host = "playback"
-            components.path = "/\(action)"
-            components.queryItems = [
-                URLQueryItem(name: "rid", value: requestID.uuidString),
-                URLQueryItem(name: "player", value: player.rawValue)
-            ]
-            return components.url ?? URL(string: "turbohub://playback/\(action)")!
+            components.path = "/\(action)/\(requestID.uuidString)/\(player.rawValue)"
+            return components.url ?? URL(string: "turbohub://playback/\(action)/\(requestID.uuidString)/\(player.rawValue)")!
         }
         return PlayerCallbackURLs(success: make("success"), error: make("error"), cancel: make("cancel"))
     }
@@ -139,34 +131,12 @@ enum ExternalPlayerAdapter {
             items.append(URLQueryItem(name: "x-success", value: request.callbackBase.success.absoluteString))
             items.append(URLQueryItem(name: "x-error", value: request.callbackBase.error.absoluteString))
 
-        case .vidhub:
-            components.scheme = "open-vidhub"
-            components.host = "x-callback-url"
-            components.path = "/play"
-            if let filename = request.filename, !filename.isEmpty {
-                items.append(URLQueryItem(name: "filename", value: filename))
-            }
-            if let position = request.startPosition, position > 0 {
-                items.append(URLQueryItem(name: "position", value: String(Int(position))))
-            }
-            items.append(URLQueryItem(name: "request-id", value: request.requestID.uuidString))
-            items.append(URLQueryItem(name: "x-source", value: "TurboHub"))
-            items.append(URLQueryItem(name: "x-success", value: request.callbackBase.success.absoluteString))
-            items.append(URLQueryItem(name: "x-error", value: request.callbackBase.error.absoluteString))
-            items.append(URLQueryItem(name: "x-cancel", value: request.callbackBase.cancel.absoluteString))
-
         case .senplayer:
-            // Only url is verified for SenPlayer; do not attach callbacks it may ignore.
+            // Only url is documented for SenPlayer; do not attach callbacks it may ignore.
             components.scheme = "senplayer"
             components.host = "x-callback-url"
             components.path = "/play"
 
-        case .vlc:
-            components.scheme = "vlc-x-callback"
-            components.host = "x-callback-url"
-            components.path = "/stream"
-            items.append(URLQueryItem(name: "x-success", value: request.callbackBase.success.absoluteString))
-            items.append(URLQueryItem(name: "x-error", value: request.callbackBase.error.absoluteString))
         }
 
         components.queryItems = items
@@ -207,30 +177,52 @@ enum PlayerCallbackParser {
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return nil
         }
-        let path = components.path.lowercased()
+        let segments = components.path.split(separator: "/").map(String.init)
+        guard let action = segments.first?.lowercased() else { return nil }
         let kind: PlayerCallbackEvent.Kind
-        switch path {
-        case "/success", "success": kind = .success
-        case "/error", "error": kind = .error
-        case "/cancel", "cancel": kind = .cancel
+        switch action {
+        case "success": kind = .success
+        case "error": kind = .error
+        case "cancel": kind = .cancel
         default: return nil
         }
-        let items = Dictionary(components.queryItems?.compactMap { item -> (String, String)? in
-            guard let value = item.value else { return nil }
-            return (item.name.lowercased(), value)
-        } ?? [], uniquingKeysWith: { _, last in last })
 
-        let requestID = items["rid"].flatMap(UUID.init(uuidString:))
-        let player = items["player"].flatMap(ExternalPlayerID.init(rawValue:))
-        let position = items["position"].flatMap(Double.init)
-        let duration = items["duration"].flatMap(Double.init)
+        var params: [String: String] = [:]
+        let rawQuery = components.percentEncodedQuery ?? ""
+        parsePairs(rawQuery, into: &params)
+
+        // Legacy callbacks keep rid/player in a query string; Infuse wraps a callback URL's own query as a single
+        // percent-encoded component and then appends its parameters (`rid%3D…%26player%3Dinfuse&errorCode=1…`).
+        // Decoding the entire query once as a fallback recovers those identifiers.
+        if let decoded = rawQuery.removingPercentEncoding, decoded != rawQuery {
+            var legacy: [String: String] = [:]
+            parsePairs(decoded, into: &legacy)
+            for (key, value) in legacy where params[key] == nil {
+                params[key] = value
+            }
+        }
+
+        var requestID: UUID?
+        var player: ExternalPlayerID?
+        // New callbacks: turbohub://playback/<action>/<request-id>/<player-id>
+        if segments.count >= 2 { requestID = UUID(uuidString: segments[1]) }
+        if segments.count >= 3 { player = ExternalPlayerID(rawValue: segments[2]) }
+        if requestID == nil, let raw = params["rid"] {
+            requestID = UUID(uuidString: raw.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        if player == nil, let rawPlayer = params["player"] {
+            player = ExternalPlayerID(rawValue: rawPlayer.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+
+        let position = params["position"].flatMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        let duration = params["duration"].flatMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
         let finished: Bool?
-        switch items["status"]?.lowercased() {
+        switch params["status"]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "finished": finished = true
         case "stopped": finished = false
         default: finished = nil
         }
-        let message = items["errormessage"] ?? items["message"] ?? items["error"]
+        let message = params["errormessage"] ?? params["message"] ?? params["error"]
         return PlayerCallbackEvent(
             kind: kind,
             requestID: requestID,
@@ -238,8 +230,24 @@ enum PlayerCallbackParser {
             position: position,
             duration: duration,
             finished: finished,
-            errorMessage: message
+            errorMessage: message?.trimmingCharacters(in: .whitespacesAndNewlines)
         )
+    }
+
+    private static func parsePairs(_ query: String, into params: inout [String: String]) {
+        for part in query.split(separator: "&", omittingEmptySubsequences: true) {
+            guard let separator = part.firstIndex(of: "=") else { continue }
+            let rawKey = String(part[..<separator])
+            let rawValue = String(part[part.index(after: separator)...])
+            let key = (rawKey.removingPercentEncoding ?? rawKey)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            let value = rawValue.removingPercentEncoding ?? rawValue
+            guard !key.isEmpty else { continue }
+            if params[key] == nil {
+                params[key] = value
+            }
+        }
     }
 }
 

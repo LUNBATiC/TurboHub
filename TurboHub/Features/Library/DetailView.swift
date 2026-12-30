@@ -863,13 +863,26 @@ private struct PlaybackSheet: View {
                 .lineLimit(3)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
-            Text("名称：\(option.name) · 请求头：\(resolution?.headers.count ?? 0) 项")
+            Text("名称：\(option.name) · 请求头：\(resolution?.headers.count ?? 0) 项" + formatSuffix(option))
                 .font(.system(size: 12))
                 .foregroundStyle(Color.thTertiary)
         }
         .padding(15)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(radius: 20)
+    }
+
+    private func formatSuffix(_ option: PlayOption) -> String {
+        guard let label = PlaybackLinkResolver.formatLabel(url: option.url, filenameHint: target.episode.name, format: resolution?.format) else {
+            return ""
+        }
+        return " · 格式：\(label)"
+    }
+
+    private func playbackFilename(for option: PlayOption) -> String {
+        let base = "\(target.item.title) - \(target.episode.name)"
+        let ext = PlaybackLinkResolver.suggestedExtension(url: option.url, filenameHint: target.episode.name, format: resolution?.format)
+        return PlaybackLinkResolver.sanitizedFilename(base: base, extension: ext)
     }
 
     private var playerSection: some View {
@@ -995,7 +1008,7 @@ private struct PlaybackSheet: View {
     }
 
     private var footnote: some View {
-        Text("进度记录遵循各播放器的公开接口：只有 Infuse 与 VidHub 在回调里返回 position 时才会写入进度；SenPlayer 与 VLC 只记录打开过的条目，不伪造进度。")
+        Text("Infuse 会在退出播放时通过 x-success 回传 position 并写入续播位置；SenPlayer 的公开接口只接收 url，只记录打开过的条目，不伪造进度。交给播放器时由 TurboHub 本机代理补上请求头并转发，Infuse 与 SenPlayer 各自解码 MKV、MP4、ISO 等格式。")
             .font(.system(size: 11.5))
             .foregroundStyle(Color.thTertiary)
             .fixedSize(horizontal: false, vertical: true)
@@ -1051,7 +1064,7 @@ private struct PlaybackSheet: View {
             list.append(PlaybackNotice(
                 icon: "curlybraces",
                 title: "该地址需要 \(headers.count) 个请求头",
-                message: "\(keys)。外部播放器的公开 URL Scheme 无法直接携带自定义请求头；若播放失败，请更换线路或复制地址自行处理。",
+                message: "\(keys)。外部播放器无法直接携带这些请求头，TurboHub 会通过本机代理在转发时补上，并同时保留 Range 与 HLS 分片请求。",
                 color: .thBlue
             ))
         }
@@ -1059,8 +1072,16 @@ private struct PlaybackSheet: View {
         if lowered.hasPrefix("http://127.0.0.1") || lowered.hasPrefix("http://localhost") {
             list.append(PlaybackNotice(
                 icon: "desktopcomputer",
-                title: "这是本机代理地址",
-                message: "交给外部播放器后，请尽量保持 TurboHub 在后台运行；如果播放器无法访问这个地址，请换一条线路，或使用系统分享。",
+                title: "这是猫源的本机代理地址",
+                message: "交给播放器时，TurboHub 会再套一层自己的本机播放代理，并在播放期间保持后台运行；返回 TurboHub 或收到 Infuse 回调后停止。",
+                color: .thAccent
+            ))
+        }
+        if let label = PlaybackLinkResolver.formatLabel(url: option.url, filenameHint: target.episode.name, format: resolution?.format), label == "ISO" {
+            list.append(PlaybackNotice(
+                icon: "opticaldiscdrive",
+                title: "蓝光 ISO 原盘",
+                message: "将按原始文件流式转发，不转码也不拆分。Infuse 与 SenPlayer 都支持 ISO 原盘；首次打开、选择章节或拖动进度时可能需要等待几秒。",
                 color: .thAccent
             ))
         }
@@ -1102,7 +1123,8 @@ private struct PlaybackSheet: View {
             phase = .ready
             let elapsed = Int(Date().timeIntervalSince(started) * 1000)
             let host = URL(string: result.primaryOption?.url ?? "")?.host ?? "本地或相对地址"
-            app.log(.success, stage: "播放解析", message: "已解析 \(target.item.title) · \(target.episode.name)", detail: "\(site.name) · \(target.line.name) · \(result.options.count) 个地址 · 直链=\(!result.isWebPage) · 请求头 \(result.headers.count) 项 · \(host) · \(elapsed) ms")
+            let format = result.primaryOption.flatMap { PlaybackLinkResolver.formatLabel(url: $0.url, filenameHint: target.episode.name, format: result.format) } ?? "未知"
+            app.log(.success, stage: "播放解析", message: "已解析 \(target.item.title) · \(target.episode.name)", detail: "\(site.name) · \(target.line.name) · \(result.options.count) 个地址 · 直链=\(!result.isWebPage) · 请求头 \(result.headers.count) 项 · 格式 \(format) · \(host) · \(elapsed) ms")
         } catch {
             let failure = (error as? SourceFailure) ?? SourceFailure(kind: .transport, title: "解析播放地址失败", message: error.readableMessage, retryable: true)
             self.failure = failure
@@ -1116,9 +1138,35 @@ private struct PlaybackSheet: View {
         guard let option = selectedOption else { return }
         let effectiveRoute = MediaRoute(siteKey: route.siteKey, item: target.item)
         let start = app.resumePosition(for: effectiveRoute, line: target.line, episode: target.episode)
+        let filename = playbackFilename(for: option)
+        let handoffURL: String
+        if resolution?.isWebPage == true {
+            handoffURL = option.url
+        } else {
+            do {
+                let proxyURL = try await app.makePlaybackProxyURL(
+                    target: option.url,
+                    headers: resolution?.headers ?? [:],
+                    filename: filename
+                )
+                handoffURL = proxyURL.absoluteString
+            } catch {
+                let headers = resolution?.headers ?? [:]
+                if headers.isEmpty {
+                    // Direct, header-free links can still be handed over even if the embedded proxy failed to start.
+                    app.log(.warning, stage: "播放代理", message: "本机播放代理创建失败，改用原始地址", detail: error.readableMessage)
+                    handoffURL = option.url
+                } else {
+                    alertMessage = ((error as? SourceFailure) ?? SourceFailure(kind: .runtime, title: "本机播放代理不可用", message: error.readableMessage)).localizedSummary
+                    return
+                }
+            }
+        }
         let outcome = await app.launchPlayer(
             player: player,
-            mediaURL: option.url,
+            mediaURL: handoffURL,
+            sourceURL: option.url,
+            filename: filename,
             optionName: option.name,
             route: effectiveRoute,
             line: target.line,

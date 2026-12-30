@@ -401,11 +401,13 @@ public enum OpenConfigParser {
         let primary = options[0].url
         let path = URL(string: primary)?.path.lowercased() ?? primary.lowercased()
         let looksHTML = path.hasSuffix(".html") || path.hasSuffix(".htm") || path.hasSuffix(".php")
+        let format = nonEmpty(object["format"]?.text) ?? nonEmpty(object["mime"]?.text)
         return PlayResolution(
             parse: parse,
             options: options,
             headers: headers,
-            isWebPage: parse == 1 || (looksHTML && !path.contains(".m3u8"))
+            isWebPage: parse == 1 || (looksHTML && !path.contains(".m3u8")),
+            format: format
         )
     }
 

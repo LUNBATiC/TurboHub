@@ -31,6 +31,20 @@ struct NodeControlInfo: Codable, Equatable {
     var token: String
     var version: Int?
     var bundlePort: Int?
+    var mediaPort: Int?
+}
+
+struct NodeMediaRegisterRequest: Codable {
+    var url: String
+    var headers: [String: String]
+    var filename: String
+}
+
+struct NodeMediaRegisterResponse: Codable {
+    var ok: Bool
+    var url: String?
+    var id: String?
+    var error: String?
 }
 
 // MARK: - Node host client
@@ -162,6 +176,55 @@ actor NodeHostClient {
         }
         let body = Data((decoded.text ?? "").utf8)
         return TransportResponse(status: decoded.status ?? 200, data: body, elapsedMs: elapsed)
+    }
+
+    /// Registers a media URL (and its required headers) with the embedded Node host's loopback media proxy.
+    /// Returns a TurboHub-owned loopback URL that can be handed to an external player URL scheme; the proxy adds
+    /// cloud-drive headers, forwards Range/HEAD, follows redirects and rewrites HLS child URLs.
+    func registerMedia(target: String, headers: [String: String], filename: String) async throws -> URL {
+        let info = try await ensureStarted()
+        let payload = NodeMediaRegisterRequest(url: target, headers: headers, filename: filename)
+        do {
+            return try await sendMediaRegister(payload, using: info)
+        } catch let failure as SourceFailure where Self.isControlConnectionFailure(failure) {
+            let fresh = try await relisten(from: info)
+            return try await sendMediaRegister(payload, using: fresh)
+        }
+    }
+
+    private func sendMediaRegister(_ payload: NodeMediaRegisterRequest, using info: NodeControlInfo) async throws -> URL {
+        guard let url = URL(string: "http://127.0.0.1:\(info.port)/media/register") else {
+            throw SourceFailure(kind: .runtime, title: "本机播放代理地址无效", message: "无法构造媒体代理注册地址")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 18
+        request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.setValue(info.token, forHTTPHeaderField: "x-turbohub-token")
+        request.httpBody = try JSONEncoder().encode(payload)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await sessionForControl().data(for: request)
+        } catch let error as URLError {
+            if [.cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet, .timedOut].contains(error.code) {
+                throw SourceFailure(kind: .transport, title: "本机运行时连接中断", message: "无法连接本地媒体代理", detail: "URLError \(error.code.rawValue)", retryable: true)
+            }
+            throw SourceFailure(kind: .transport, title: "本机媒体代理通信失败", message: error.localizedDescription, retryable: true)
+        }
+        if let http = response as? HTTPURLResponse, http.statusCode == 403 {
+            throw SourceFailure(kind: .runtime, title: "本机媒体代理鉴权失败", message: "本地媒体代理拒绝了请求", detail: "HTTP 403", retryable: false)
+        }
+        let decoded: NodeMediaRegisterResponse
+        do {
+            decoded = try JSONDecoder().decode(NodeMediaRegisterResponse.self, from: data)
+        } catch {
+            throw SourceFailure(kind: .runtime, title: "本机媒体代理返回异常", message: "无法解析本地媒体代理的响应", detail: OpenConfigParser.bodyPreview(data), retryable: false)
+        }
+        guard decoded.ok, let raw = decoded.url, let proxyURL = URL(string: raw) else {
+            throw SourceFailure(kind: .runtime, title: "无法创建本机播放代理", message: decoded.error ?? "本机媒体代理没有返回可用地址", retryable: true)
+        }
+        return proxyURL
     }
 
     private func ensureStarted() async throws -> NodeControlInfo {

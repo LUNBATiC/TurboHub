@@ -19,7 +19,7 @@ struct ExternalPlayersView: View {
                     }
                     .padding(.top, 4)
 
-                    ScreenTitle(title: "外部播放器", subtitle: "按各播放器公开的 URL Scheme 交接；只在接口支持时记录回调进度")
+                    ScreenTitle(title: "外部播放器", subtitle: "只保留 Infuse 与 SenPlayer；由 TurboHub 本机代理补上请求头并转发")
 
                     introCard
 
@@ -54,7 +54,7 @@ struct ExternalPlayersView: View {
                 Text("TurboHub 不做播放内核")
                     .font(.system(size: 15.5, weight: .bold))
                     .foregroundStyle(Color.thText)
-                Text("解析出的地址交给你点选的播放器接管。能回传位置的播放器会把进度写回 TurboHub；不能回传的只记录打开过的条目，不伪造进度。")
+                Text("解析出的地址交给你点选的播放器接管。网盘原画地址往往需要 Cookie、Referer 或特定 User-Agent，而外部播放器的 URL Scheme 无法携带请求头：TurboHub 因此通过本机代理转发，并在播放期间保持后台运行。Infuse 归还时会回传 position；SenPlayer 不回传，只记录打开过的条目。")
                     .font(.system(size: 12.5))
                     .foregroundStyle(Color.thSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -98,6 +98,11 @@ struct ExternalPlayersView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
+            Text(player.engineSummary)
+                .font(.system(size: 12.5))
+                .foregroundStyle(Color.thText.opacity(0.86))
+                .fixedSize(horizontal: false, vertical: true)
+
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: player.supportsProgressCallback ? "checkmark.circle.fill" : "info.circle.fill")
                     .font(.system(size: 13.5, weight: .semibold))
@@ -121,13 +126,9 @@ struct ExternalPlayersView: View {
     private func capabilityText(_ player: ExternalPlayerID) -> String {
         switch player {
         case .infuse:
-            return "进度回调：支持。x-success 返回 lastPlayedUrl 与 position（秒），TurboHub 据此写入续播位置；不返回状态或时长。"
-        case .vidhub:
-            return "进度回调：支持。x-success 返回 position、duration、status（finished / stopped），并且可以传入起播位置。"
+            return "进度回调：支持。x-success 返回 lastPlayedUrl 与 position（秒），TurboHub 据此写入续播位置；不返回状态或时长。支持传入 filename 与起播 position，但 URL Scheme 不支持自定义请求头，因此由 TurboHub 本机代理补上。"
         case .senplayer:
-            return "进度回调：未验证到公开的位置回传字段。TurboHub 只传入 url，只记录打开过的条目。"
-        case .vlc:
-            return "返回回调：支持 x-success / x-error，但公开接口不包含播放位置，因此不写入进度。"
+            return "进度回调：未验证到公开的位置回传字段。TurboHub 只传入 url，只记录打开过的条目，起播位置与请求头都由 TurboHub 本机代理处理。"
         }
     }
 }
@@ -318,7 +319,7 @@ struct AboutView: View {
                             ("SharedCore（纯 Swift 包）", "来源识别、MD5 / SHA-256、ZIP 解包、Open 协议解析、分页筛选、详情线路、播放响应、媒体库与观看记录模型、名称解析；不依赖 SwiftUI 或 UIKit。"),
                             ("平台 UI（SwiftUI）", "深色模糊背景、圆角分组与琥珀强调；iPhone 优先，后续 tvOS 复用同一套 SharedCore 与大屏交互。"),
                             ("脚本运行环境（可替换）", "内嵌 Node 26（无 JIT）运行经你确认信任的 CatPaw index.js；对 UI 只暴露 SourceTransport 接口。"),
-                            ("外部跳转适配", "Infuse、VidHub、SenPlayer、VLC 的 URL Scheme 构造、安装检测与回调解析，独立于 SharedCore 与界面。")
+                            ("外部跳转适配", "Infuse 与 SenPlayer 的 URL Scheme 构造、安装检测、回调解析与本机媒体代理（请求头注入、Range/HEAD 透传、重定向跟随与 HLS 分片改写），独立于 SharedCore 与界面。")
                         ]
                     )
 
@@ -329,7 +330,7 @@ struct AboutView: View {
                             ("猫源入口（示例已实测）", "https://cat.shayin.cc.cd/vip/index.js.md5 只返回 32 位十六进制 MD5（1a40d22b…cbe6）。TurboHub 会继续下载 index.js，核对 MD5 一致后才算校验通过，不会把校验值当成媒体列表。"),
                             ("Open 服务 /config", "GET /config 返回站点列表；每个站点通过 POST init、home、category、search、detail、play 调用。不运行任何本地脚本。"),
                             ("CatPaw 分发包", "index.js 是 CommonJS 程序，导出 start(config) 并在本地启动 HTTP 服务，再提供同一套 /config 与 /spider 接口；dist.zip 会解压出 index.js 与可选的 index.config.js。"),
-                            ("外部播放器", "VidHub 新版 /play 与 Infuse 官方 API 明确回传 position；SenPlayer 只验证了启动地址；VLC 可返回但不带播放位置。因此进度只在回调携带 position 时记录。")
+                            ("外部播放器", "Infuse 官方 API 明确回传 position；SenPlayer 只验证了启动地址，不回传进度。两者都支持 MKV、MP4、ISO 等原盘格式；猫源与 115 等网盘线路的请求头、HLS 与 Range 由 TurboHub 本机代理负责。")
                         ]
                     )
 
@@ -339,6 +340,7 @@ struct AboutView: View {
                         rows: [
                             ("内嵌 Node 运行时", "NodeMobile.xcframework，来自 jo32/nodejs-mobile 的 v26.13.0-tvbox.2 预编译版本（Node.js 26 LTS、无 JIT、支持 iOS / tvOS），通过 SwiftPM 二进制目标按 SHA-256 固定版本解析。"),
                             ("不新增其他第三方包", "ZIP 读取（存储与 Deflate）与 CRC32 校验都在 SharedCore 内实现；网络使用系统的 URLSession。"),
+                            ("生命周期", "外部播放期间使用静音后台音频会话保持本机 Node 与播放代理在线，避免 iOS 挂起应用导致网盘代理地址无响应；收到 Infuse 回调或达到 8 小时上限后自动停止。"),
                             ("安全边界", "猫源脚本是第三方程序，在应用内嵌的 Node 进程中运行，并不是强隔离沙箱。TurboHub 在首次运行和脚本指纹变化时都会请求你确认；本地源配置目录与媒体库数据分开保存。"),
                             ("内容声明", "TurboHub 不提供、不托管任何影视内容，也不内置播放内核。请只添加你信任并有权访问的来源，并遵守当地法律法规与第三方服务条款。")
                         ]

@@ -247,12 +247,14 @@ public struct PlayResolution: Codable, Hashable, Sendable {
     public var options: [PlayOption]
     public var headers: [String: String]
     public var isWebPage: Bool
+    public var format: String?
 
-    public init(parse: Int = 0, options: [PlayOption], headers: [String: String] = [:], isWebPage: Bool = false) {
+    public init(parse: Int = 0, options: [PlayOption], headers: [String: String] = [:], isWebPage: Bool = false, format: String? = nil) {
         self.parse = parse
         self.options = options
         self.headers = headers
         self.isWebPage = isWebPage
+        self.format = format
     }
 
     public var primaryOption: PlayOption? { options.first }

@@ -3,6 +3,7 @@
 // Usage: node node_main.mjs <control.json>
 // The app talks to this process over loopback HTTP with a random token; the token and port are written to control.json.
 import http from 'node:http';
+import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -330,6 +331,285 @@ function reply(res, status, body) {
   res.end(payload);
 }
 
+// MARK: - Local media proxy
+// External players only receive one loopback URL. This proxy sits in front of:
+// - the CatPaw bundle's own loopback proxy (headers/pst are handled by the bundle), and
+// - direct cloud/CDN URLs that require headers (for example 115 original quality),
+// adds Range/HEAD support, follows redirects, and rewrites HLS playlists so every child request also goes through
+// TurboHub. The app keeps this process alive with background audio while an external player is in the foreground.
+
+const mediaSessions = new Map();
+const MEDIA_SESSION_TTL = 24 * 60 * 60 * 1000;
+const MAX_MEDIA_SESSIONS = 512;
+let mediaPort = 0;
+
+function normalizeHeaderMap(input) {
+  const out = {};
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return out;
+  for (const [rawKey, rawValue] of Object.entries(input)) {
+    const key = String(rawKey || '').trim().toLowerCase();
+    if (!key) continue;
+    if (['host', 'connection', 'content-length', 'transfer-encoding', 'keep-alive', 'upgrade'].includes(key)) continue;
+    if (rawValue === undefined || rawValue === null) continue;
+    out[key] = String(rawValue);
+  }
+  return out;
+}
+
+function isLoopbackHost(hostname) {
+  const host = String(hostname || '').replace(/^\[|\]$/g, '').toLowerCase();
+  return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '0.0.0.0' || host.startsWith('127.');
+}
+
+function decodeProxyPstState(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || ''));
+    const pst = parsed.searchParams.get('pst');
+    if (!pst) return null;
+    const state = JSON.parse(Buffer.from(pst, 'base64url').toString('utf8'));
+    if (!state || typeof state !== 'object' || !state.url) return null;
+    return { url: String(state.url), headers: normalizeHeaderMap(state.headers || {}) };
+  } catch { return null; }
+}
+
+function sanitizeMediaName(name, fallback = 'video') {
+  let text = String(name || '').replace(/[\\/:*?"<>|\r\n\t#%]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!text) text = fallback;
+  if (text.length > 120) text = text.slice(0, 120).trim();
+  return text || fallback;
+}
+
+function cleanupMediaSessions() {
+  const now = Date.now();
+  for (const [id, session] of mediaSessions) {
+    if (now - Number(session.lastAccess || session.createdAt || 0) > MEDIA_SESSION_TTL && !session.active) {
+      mediaSessions.delete(id);
+    }
+  }
+  while (mediaSessions.size > MAX_MEDIA_SESSIONS) {
+    let oldestId = null;
+    let oldest = Infinity;
+    for (const [id, session] of mediaSessions) {
+      const time = Number(session.lastAccess || session.createdAt || 0);
+      if (time < oldest) { oldest = time; oldestId = id; }
+    }
+    if (!oldestId) break;
+    mediaSessions.delete(oldestId);
+  }
+}
+
+function createMediaSession({ url, headers, fallbackHeaders, filename }) {
+  cleanupMediaSessions();
+  const id = crypto.randomBytes(16).toString('hex');
+  const session = {
+    id,
+    url,
+    headers: normalizeHeaderMap(headers),
+    fallbackHeaders: normalizeHeaderMap(fallbackHeaders),
+    filename: sanitizeMediaName(filename),
+    createdAt: Date.now(),
+    lastAccess: Date.now(),
+    active: 0
+  };
+  mediaSessions.set(id, session);
+  return session;
+}
+
+function mediaSessionURL(session) {
+  return `http://127.0.0.1:${mediaPort}/m/${session.id}/${encodeURIComponent(session.filename)}`;
+}
+
+function proxiedChildURL(parent, rawReference, fallbackName) {
+  let absolute;
+  try {
+    absolute = new URL(String(rawReference || '').trim(), parent.currentURL || parent.url).toString();
+  } catch { return rawReference; }
+  if (!/^https?:\/\//i.test(absolute)) return rawReference;
+  let name = fallbackName || 'segment.ts';
+  try {
+    const childURL = new URL(absolute);
+    const last = childURL.pathname.split('/').filter(Boolean).pop();
+    if (last) name = sanitizeMediaName(decodeURIComponent(last), name);
+  } catch { }
+  if (!/\.[a-z0-9]{1,5}$/i.test(name)) name += fallbackName === 'key.key' ? '.key' : '.ts';
+  const child = createMediaSession({
+    url: absolute,
+    headers: parent.headers,
+    fallbackHeaders: parent.fallbackHeaders,
+    filename: name
+  });
+  return mediaSessionURL(child);
+}
+
+function rewriteHlsPlaylist(text, baseURL, parent) {
+  parent.currentURL = baseURL;
+  return String(text).split(/\r?\n/).map(line => {
+    const trimmed = line.trim();
+    if (!trimmed) return line;
+    if (trimmed.startsWith('#')) {
+      const fallback = /^#EXT-X-KEY/i.test(trimmed) ? 'key.key' : 'resource.ts';
+      return line.replace(/URI="([^"]+)"/gi, (_match, reference) => `URI="${proxiedChildURL(parent, reference, fallback)}"`);
+    }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !/^https?:/i.test(trimmed)) return line;
+    return proxiedChildURL(parent, trimmed, 'segment.ts');
+  }).join('\n');
+}
+
+function forwardMediaRequest(req, res, session) {
+  const method = String(req.method || 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') {
+    res.writeHead(405, { allow: 'GET, HEAD' });
+    res.end();
+    return;
+  }
+  session.active += 1;
+  session.lastAccess = Date.now();
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    session.active = Math.max(0, session.active - 1);
+    session.lastAccess = Date.now();
+  };
+  res.on('close', release);
+  res.on('finish', release);
+
+  const rangeHeader = req.headers.range;
+  function sendFailure(status, message) {
+    if (res.destroyed) return;
+    if (res.headersSent) {
+      try { res.destroy(); } catch { }
+      return;
+    }
+    res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end(message);
+  }
+
+  function attempt(targetURL, hops) {
+    let parsed;
+    try { parsed = new URL(targetURL); } catch { sendFailure(502, '无效的媒体地址'); return; }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      sendFailure(502, '不支持的媒体协议');
+      return;
+    }
+    const targetIsLoopback = isLoopbackHost(parsed.hostname);
+    const headers = {};
+    if (!targetIsLoopback) {
+      Object.assign(headers, session.fallbackHeaders || {});
+      Object.assign(headers, session.headers || {});
+    }
+    if (rangeHeader && !headers.range) headers.range = Array.isArray(rangeHeader) ? rangeHeader[0] : String(rangeHeader);
+    if (!headers['accept-encoding']) headers['accept-encoding'] = 'identity';
+
+    const lib = parsed.protocol === 'https:' ? https : http;
+    const upstreamReq = lib.request({
+      protocol: parsed.protocol,
+      hostname: parsed.hostname,
+      port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
+      path: (parsed.pathname || '/') + (parsed.search || ''),
+      method,
+      headers
+    }, upstreamRes => {
+      const status = upstreamRes.statusCode || 502;
+      if ([301, 302, 303, 307, 308].includes(status) && upstreamRes.headers.location && hops < 5) {
+        upstreamRes.resume();
+        let nextURL = '';
+        try { nextURL = new URL(String(upstreamRes.headers.location), targetURL).toString(); } catch { }
+        if (!nextURL) { sendFailure(502, '重定向地址无效'); return; }
+        attempt(nextURL, hops + 1);
+        return;
+      }
+      const lowered = {};
+      for (const [key, value] of Object.entries(upstreamRes.headers || {})) lowered[key.toLowerCase()] = value;
+      const contentType = String(lowered['content-type'] || '').toLowerCase();
+      let pathIsHLS = false;
+      try { pathIsHLS = /\.m3u8$/i.test(parsed.pathname); } catch { }
+      if (method === 'GET' && (pathIsHLS || contentType.includes('mpegurl'))) {
+        const chunks = [];
+        let size = 0;
+        let oversized = false;
+        upstreamRes.on('data', chunk => {
+          if (oversized) return;
+          size += chunk.length;
+          if (size > 6 * 1024 * 1024) {
+            oversized = true;
+            chunks.length = 0;
+            return;
+          }
+          chunks.push(chunk);
+        });
+        upstreamRes.on('end', () => {
+          if (res.headersSent || res.writableEnded || res.destroyed) return;
+          if (oversized) { sendFailure(502, 'HLS 播放列表过大'); return; }
+          const original = Buffer.concat(chunks).toString('utf8');
+          const rewritten = rewriteHlsPlaylist(original, parsed.toString(), session);
+          const payload = Buffer.from(rewritten, 'utf8');
+          res.writeHead(200, {
+            'content-type': 'application/vnd.apple.mpegurl; charset=utf-8',
+            'content-length': String(payload.length),
+            'cache-control': 'no-cache',
+            'access-control-allow-origin': '*'
+          });
+          res.end(payload);
+        });
+        upstreamRes.on('error', error => sendFailure(502, '读取 HLS 播放列表失败：' + (error?.message || error)));
+        return;
+      }
+      const forwarded = {};
+      for (const key of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified', 'cache-control', 'content-disposition', 'content-encoding', 'expires']) {
+        if (lowered[key] !== undefined) forwarded[key] = lowered[key];
+      }
+      if (!forwarded['accept-ranges'] && status === 206) forwarded['accept-ranges'] = 'bytes';
+      forwarded['access-control-allow-origin'] = '*';
+      res.writeHead(status, forwarded);
+      if (method === 'HEAD' || status === 204 || status === 304) {
+        res.end();
+        upstreamRes.resume();
+        return;
+      }
+      upstreamRes.on('error', error => { if (!res.writableEnded) res.destroy(error); });
+      upstreamRes.pipe(res);
+    });
+    upstreamReq.on('error', error => sendFailure(502, '媒体代理请求失败：' + (error?.message || error)));
+    res.on('close', () => { if (!res.writableEnded) { try { upstreamReq.destroy(); } catch { } } });
+    req.on('aborted', () => { try { upstreamReq.destroy(); } catch { } });
+    upstreamReq.end();
+  }
+
+  attempt(session.url, 0);
+}
+
+const mediaServer = http.createServer((req, res) => {
+  try {
+    const parsed = new URL(req.url || '/', 'http://127.0.0.1');
+    const match = /^\/m\/([a-f0-9]+)(?:\/|$)/i.exec(parsed.pathname);
+    if (!match) {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('not found');
+      return;
+    }
+    const session = mediaSessions.get(match[1].toLowerCase());
+    if (!session) {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('media session expired');
+      return;
+    }
+    forwardMediaRequest(req, res, session);
+  } catch (error) {
+    log('MEDIA_HANDLER ' + (error?.stack || textOf(error)));
+    try {
+      if (!res.headersSent) res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+      if (!res.writableEnded) res.end('media proxy error');
+    } catch { }
+  }
+});
+mediaServer.on('error', error => {
+  log('MEDIA_SERVER ' + (error?.stack || textOf(error)));
+  if (!controlServer.listening) {
+    try { controlServer.listen(0, '127.0.0.1', announce); } catch { }
+  }
+});
+
 const controlServer = http.createServer(async (req, res) => {
   if (req.method !== 'POST' || req.headers['x-turbohub-token'] !== token) {
     reply(res, 403, { ok: false, error: 'forbidden' });
@@ -344,7 +624,33 @@ const controlServer = http.createServer(async (req, res) => {
       return;
     }
     if (req.url === '/ping') {
-      reply(res, 200, { ok: true, port: controlServer.address()?.port, bundlePort: active?.port || 0, loaded: active ? path.basename(active.script) : '' });
+      reply(res, 200, { ok: true, port: controlServer.address()?.port, bundlePort: active?.port || 0, mediaPort, loaded: active ? path.basename(active.script) : '' });
+      return;
+    }
+    if (req.url === '/media/register') {
+      const target = String(input.url || '').trim();
+      let parsed;
+      try { parsed = new URL(target); } catch {
+        reply(res, 200, { ok: false, error: '媒体地址无效' });
+        return;
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        reply(res, 200, { ok: false, error: '只支持 HTTP 或 HTTPS 媒体地址' });
+        return;
+      }
+      if (!mediaPort) {
+        reply(res, 200, { ok: false, error: '本机媒体代理尚未就绪' });
+        return;
+      }
+      const pstState = decodeProxyPstState(target);
+      const session = createMediaSession({
+        url: target,
+        headers: input.headers || {},
+        fallbackHeaders: pstState ? pstState.headers : {},
+        filename: input.filename || 'video'
+      });
+      log(`MEDIA register ${session.id.slice(0, 8)} ${parsed.host} headers=${Object.keys(session.headers).length} pst=${pstState ? Object.keys(pstState.headers).length : 0}`);
+      reply(res, 200, { ok: true, url: mediaSessionURL(session), id: session.id });
       return;
     }
     reply(res, 404, { ok: false, error: 'not found' });
@@ -361,7 +667,7 @@ const controlServer = http.createServer(async (req, res) => {
 
 function announce() {
   const port = controlServer.address()?.port || 0;
-  const body = JSON.stringify({ port, token, version: 1, bundlePort: active?.port || 0 });
+  const body = JSON.stringify({ port, token, version: 1, bundlePort: active?.port || 0, mediaPort });
   try {
     fs.writeFileSync(controlTmp, body);
     fs.renameSync(controlTmp, controlFile);
@@ -372,7 +678,11 @@ function announce() {
 }
 
 controlServer.on('error', error => log('CONTROL_ERROR ' + (error?.stack || String(error))));
-controlServer.listen(0, '127.0.0.1', announce);
+mediaServer.listen(0, '127.0.0.1', () => {
+  try { mediaPort = mediaServer.address()?.port || 0; } catch { }
+  log(`MEDIA listening on 127.0.0.1:${mediaPort}`);
+  controlServer.listen(0, '127.0.0.1', announce);
+});
 
 // iOS may reclaim listening sockets while the app is suspended. The app touches relistenFile and we bind new ports.
 let relistenChain = Promise.resolve();

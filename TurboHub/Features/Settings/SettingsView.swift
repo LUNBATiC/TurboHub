@@ -29,7 +29,7 @@ struct SettingsView: View {
                             SettingsRow(
                                 icon: "play.rectangle.on.rectangle",
                                 title: "外部播放器",
-                                subtitle: "Infuse、VidHub、SenPlayer、VLC 交接与进度回调"
+                                subtitle: "Infuse、SenPlayer 交接、本机代理与进度回调"
                             ) { app.path.append(.externalPlayers) }
                             RowDivider()
                             SettingsRow(

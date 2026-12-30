@@ -23,7 +23,13 @@
 - **不盲目运行未知代码**：首次运行与脚本指纹变化时会显示 MD5 / SHA-256、文件大小并要求确认“信任并运行”；`trustedAt` 与批准信息保存在媒体库记录中。
 - **浏览与搜索**：站点切换（悬浮来源面板）、顶部分区卡片、2 大 + 3 小海报网格、分类筛选、分页加载、单站搜索与“加载更多”。
 - **详情与选集**：全幅海报头图、标题与标签、线路切换、双列选集卡片、更多线路列表。
-- **外部播放器交接**：Infuse、VidHub、SenPlayer、VLC 以及系统分享 / 复制地址。只有回调真正携带 `position` 时（Infuse、VidHub）才记录播放进度，SenPlayer 与 VLC 不伪造进度。
+- **猫源取链与线路说明**（以当前订阅脚本为例）：站点详情把夸克、UC、百度、115、123、天翼、移动、光鸭、迅雷等网盘分享链接解析成 `夸克原画`、`百度原画`、`115原画` 等线路；在源设置中心开启“显示转码”后，支持转码的网盘还会出现 `极速` 线路（百度/123/UC 另有 `原画(无限)`）。猫源返回的夸克/百度原画 URL 常是脚本自己的 `127.0.0.1` 代理（`pst` 内保存上游地址、请求头、分块大小与并发数）；115 原画则直接返回 CDN 链接加请求头，统一由上面的本机媒体代理处理。
+- **外部播放器交接（仅 Infuse / SenPlayer）**
+  - 播放地址先交给 TurboHub 本机 Node 媒体代理，再由代理转发给播放器：自动补上猫源/网盘返回的 `Cookie`、`Referer`、`User-Agent` 等请求头，透传 `Range` / `HEAD`，跟随重定向，并改写 HLS `m3u8` 中的分片、密钥与子清单地址。115「原画」这类直接给 CDN 直链 + 请求头的线路因此也能播放。
+  - 交给播放器期间，TurboHub 使用静音后台音频会话保持本机代理在线，避免 iOS 挂起应用后播放器报 “Server is not responding”；收到 Infuse 回调或达到 8 小时上限后自动停止。
+  - Infuse：`infuse://x-callback-url/play`，支持 `filename`（带正确扩展名）、`position` 续播与 `x-success` 回传 `lastPlayedUrl` + `position`；只有回调真正带回 `position` 时才写入进度。
+  - SenPlayer：`senplayer://x-callback-url/play?url=`，公开接口只接收单个 `url`、不回传进度，因此只记录打开过的条目，不伪造进度。
+  - 两者都由播放器自身解码 MKV、MP4、ISO 蓝光原盘、HDR / Dolby Vision 等格式；TurboHub 不转码、不内置播放内核，另保留系统分享 / 复制地址。
 - **源设置中心**：猫源运行时可在应用内打开 `http://127.0.0.1:<port>/website`，登录夸克、115、百度等网盘账号后再回来播放。
 - **诊断**：可读的连接步骤、超时、重试、HTTP 状态与错误详情，以及可复制的诊断日志。
 
@@ -32,9 +38,9 @@
 | 层 | 位置 | 说明 |
 | --- | --- | --- |
 | 纯 Swift 核心 | `Packages/SharedCore` | 来源识别、MD5 / SHA-256、ZIP 读取（存储 + Deflate，无第三方包）、Open 协议解析、分页/筛选/详情/线路/播放响应、媒体库与观看记录模型、名称解析、诊断模型；不依赖 SwiftUI 或 UIKit |
-| 平台 UI | `TurboHub/App`、`TurboHub/Features` | 连接媒体库、来源面板、首页、搜索、详情、选集、设置、诊断、关于 |
-| 脚本运行环境 | `TurboHub/ScriptRuntime` + `Packages/NodeMobileRuntime` | 内嵌 Node 26（无 JIT）运行已确认信任的 CatPaw `index.js`；对 UI 只暴露 `SourceTransport` 接口，带控制端口鉴权与重连 |
-| 外部跳转适配 | `TurboHub/ExternalPlayers` | 各播放器的 URL Scheme 构造、安装检测、回调 URL 与回调参数解析 |
+| 平台 UI | `TurboHub/App`、`TurboHub/Features` | 连接媒体库、来源面板、首页、搜索、详情、选集、设置、诊断、关于；外部播放期间的后台音频保活 |
+| 脚本运行环境 | `TurboHub/ScriptRuntime` + `Packages/NodeMobileRuntime` | 内嵌 Node 26（无 JIT）运行已确认信任的 CatPaw `index.js`；对 UI 只暴露 `SourceTransport` 接口，带控制端口鉴权与重连；同进程提供本机媒体代理（请求头注入、Range/HEAD、重定向、HLS 改写） |
+| 外部跳转适配 | `TurboHub/ExternalPlayers` | Infuse 与 SenPlayer 的 URL Scheme 构造、安装检测、回调 URL 与回调参数解析 |
 
 ### 依赖
 

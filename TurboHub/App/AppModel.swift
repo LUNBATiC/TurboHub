@@ -703,6 +703,8 @@ final class AppModel {
     func launchPlayer(
         player: ExternalPlayerID,
         mediaURL: String,
+        sourceURL: String? = nil,
+        filename: String? = nil,
         optionName: String?,
         route: MediaRoute,
         line: PlayLine,
@@ -718,10 +720,11 @@ final class AppModel {
         }
         let requestID = UUID()
         let callbackBase = ExternalPlayerAdapter.callbackURLs(requestID: requestID, player: player)
-        let filename = "\(route.item.title) - \(episode.name)"
+        let fallbackFilename = "\(route.item.title) - \(episode.name)"
+        let resolvedFilename = (filename?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? filename! : fallbackFilename
         let request = PlayerLaunchRequest(
             mediaURL: mediaURL,
-            filename: filename,
+            filename: resolvedFilename,
             startPosition: startPosition,
             requestID: requestID,
             callbackBase: callbackBase
@@ -729,35 +732,64 @@ final class AppModel {
         guard let launchURL = ExternalPlayerAdapter.buildURL(for: player, request: request) else {
             return .failure("无法构造 \(player.displayName) 的调用地址")
         }
+        // Keep the embedded Node media proxy alive after the external player takes over the screen. Without this iOS
+        // suspends TurboHub and the player reports "Server is not responding" when reading the loopback URL.
+        let keepAliveOK = PlaybackKeepAlive.shared.start(reason: player.displayName)
         let opened = await ExternalPlayerAdapter.open(launchURL)
         guard opened else {
+            PlaybackKeepAlive.shared.stop()
             log(.error, stage: "外部播放", message: "无法打开 \(player.displayName)", detail: messageForOpenFailure(player))
             return .failure(messageForOpenFailure(player))
         }
+        let recordedURL = sourceURL ?? mediaURL
         let entry = makeHistoryEntry(
             session: session,
             site: site,
             route: route,
             line: line,
             episode: episode,
-            mediaURL: mediaURL,
+            mediaURL: recordedURL,
             optionName: optionName,
             playerID: player.rawValue,
             playerName: player.displayName,
             requestID: requestID.uuidString
         )
         upsertHistory(entry)
-        let host = URL(string: mediaURL)?.host ?? "本地/相对地址"
-        log(.success, stage: "外部播放", message: "已交给 \(player.displayName)", detail: "\(route.item.title) · \(episode.name) · \(line.name) · \(host)" + (player.supportsProgressCallback ? " · 等待回调进度" : " · 该播放器不回传进度"))
+        let sourceHost = URL(string: recordedURL)?.host ?? "本地/相对地址"
+        var detailParts = [
+            route.item.title,
+            episode.name,
+            line.name,
+            "来源 \(sourceHost)",
+            "本机代理 \(URL(string: mediaURL)?.host ?? "127.0.0.1")"
+        ]
+        if !keepAliveOK, let message = PlaybackKeepAlive.shared.lastMessage {
+            detailParts.append(message)
+        }
+        detailParts.append(player.supportsProgressCallback ? "等待回调进度" : "该播放器不回传进度")
+        log(.success, stage: "外部播放", message: "已交给 \(player.displayName)", detail: detailParts.joined(separator: " · "))
         return .success
+    }
+
+    /// Creates a TurboHub-owned loopback URL that proxies the resolved media URL through the embedded Node host,
+    /// injecting cloud-drive headers, preserving Range/HEAD and rewriting HLS playlists.
+    func makePlaybackProxyURL(target: String, headers: [String: String], filename: String) async throws -> URL {
+        do {
+            let url = try await NodeHostClient.shared.registerMedia(target: target, headers: headers, filename: filename)
+            let host = URL(string: target)?.host ?? "本地/相对地址"
+            log(.info, stage: "播放代理", message: "已创建本机播放代理", detail: "\(filename) · 来源 \(host) · 请求头 \(headers.count) 项")
+            return url
+        } catch {
+            let failure = (error as? SourceFailure) ?? SourceFailure(kind: .runtime, title: "本机播放代理不可用", message: error.readableMessage)
+            log(.error, stage: "播放代理", message: failure.title, detail: [failure.localizedSummary, failure.detail].compactMap { $0 }.joined(separator: "\n"))
+            throw failure
+        }
     }
 
     private func messageForOpenFailure(_ player: ExternalPlayerID) -> String {
         switch player {
         case .infuse: return "无法打开 Infuse。请确认已安装支持 URL Scheme 的 Infuse 8.4.7 或更新版本。"
-        case .vidhub: return "无法打开 VidHub。请确认已安装最新版 VidHub（使用 open-vidhub:// /play 接口）。"
-        case .senplayer: return "无法打开 SenPlayer。请确认已安装 SenPlayer，且版本支持 senplayer://x-callback-url/play。"
-        case .vlc: return "无法打开 VLC。请确认已安装 VLC for iOS，且版本支持 vlc-x-callback://。"
+        case .senplayer: return "无法打开 SenPlayer。请确认已安装最新版 SenPlayer，且版本支持 senplayer://x-callback-url/play。"
         }
     }
 
@@ -790,6 +822,7 @@ final class AppModel {
             log(.warning, stage: "回调", message: "收到未匹配的播放回调", detail: "\(playerName) · \(requestID.uuidString)")
             return true
         }
+        PlaybackKeepAlive.shared.stop()
         var entry = history[index]
         switch event.kind {
         case .success:

@@ -29,6 +29,22 @@ jobs:
           xcodebuild -version
           swift --version
 
+      - name: Set up Node for syntax check
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check embedded Node host syntax
+        run: |
+          set -e
+          node --check TurboHub/ScriptRuntime/node_main.mjs
+
+      - name: Run SharedCore tests
+        run: |
+          set -e
+          cd Packages/SharedCore
+          swift test
+
       - name: Resolve Swift packages
         run: |
           set -e
@@ -70,6 +86,34 @@ jobs:
           name: TurboHub-unsigned-ipa
           path: build/TurboHub-unsigned.ipa
           if-no-files-found: error
+
+      - name: Publish unsigned IPA to repository root
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -e
+          cp build/TurboHub-unsigned.ipa TurboHub-unsigned.ipa
+          python3 - <<'PY'
+          import hashlib
+          import pathlib
+          import re
+          ipa = pathlib.Path('TurboHub-unsigned.ipa')
+          size_mb = ipa.stat().st_size / (1024 * 1024)
+          digest = hashlib.sha256(ipa.read_bytes()).hexdigest()
+          readme = pathlib.Path('README.md')
+          text = readme.read_text()
+          text = re.sub(r'（[0-9.]+ MB）', f'（{size_mb:.1f} MB）', text, count=1)
+          text = re.sub(r'- SHA-256：`[0-9a-f]{64}`', f'- SHA-256：`{digest}`', text)
+          readme.write_text(text)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add TurboHub-unsigned.ipa README.md
+          if git diff --cached --quiet; then
+            echo "IPA is already up to date"
+          else
+            git commit -m "Update unsigned IPA build"
+            git push
+          fi
 
       - name: Publish GitHub Release
         if: github.ref == 'refs/heads/main'

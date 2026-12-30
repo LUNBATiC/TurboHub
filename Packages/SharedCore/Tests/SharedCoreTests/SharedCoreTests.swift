@@ -329,7 +329,7 @@ final class SharedCoreTests: XCTestCase {
         XCTAssertEqual(bundle.scriptData, script)
         XCTAssertEqual(bundle.configData, config)
 
-        let entry = PlaybackHistoryEntry(libraryID: id, libraryName: "测试源", siteKey: "s", siteName: "站点", itemID: "1", itemTitle: "片名", lineFlag: "线路", lineName: "线路 1", episodeName: "第1集", episodeID: "e1", mediaURL: "https://example.com/a.m3u8", progressSeconds: 38, durationSeconds: 600, progressSource: "VidHub")
+        let entry = PlaybackHistoryEntry(libraryID: id, libraryName: "测试源", siteKey: "s", siteName: "站点", itemID: "1", itemTitle: "片名", lineFlag: "线路", lineName: "线路 1", episodeName: "第1集", episodeID: "e1", mediaURL: "https://example.com/a.m3u8", progressSeconds: 38, durationSeconds: 600, progressSource: "Infuse")
         try repo.saveHistory([entry])
         XCTAssertEqual(repo.loadHistory().first?.progressSeconds, 38)
 
@@ -343,6 +343,30 @@ final class SharedCoreTests: XCTestCase {
         XCTAssertFalse(Hashing.isValidMD5("<html>not md5</html>"))
         let md5 = Hashing.md5Hex(Data("abc".utf8))
         XCTAssertEqual(md5, "900150983cd24fb0d6963f7d28e17f72")
+    }
+
+    // MARK: - External playback URLs
+
+    func testDecodesCatPawProxyPstStateAndPicksExtension() {
+        let json = #"{"url":"https://dl-pc-zb.drive.quark.cn/abc/file.mkv?auth_key=1&token=2","headers":{"Cookie":"secret","User-Agent":"quark"},"threads":16,"chunkKB":256}"#
+        let encoded = Data(json.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        let proxy = "http://127.0.0.1:58191/spider/zhinan4k/3/proxy/quark/abc?pst=\(encoded)"
+        XCTAssertTrue(PlaybackLinkResolver.isCatPawProxyURL(proxy))
+        let state = PlaybackLinkResolver.proxyState(from: proxy)
+        XCTAssertEqual(state?.url, "https://dl-pc-zb.drive.quark.cn/abc/file.mkv?auth_key=1&token=2")
+        XCTAssertEqual(state?.headers["Cookie"], "secret")
+        XCTAssertEqual(state?.threads, 16)
+        XCTAssertEqual(state?.chunkKB, 256)
+        XCTAssertEqual(PlaybackLinkResolver.suggestedExtension(url: proxy, filenameHint: "电影 - 正片", format: nil), "mkv")
+        XCTAssertNil(PlaybackLinkResolver.directUpstreamURL(from: "https://cdn.example.com/a.m3u8"))
+        XCTAssertEqual(
+            PlaybackLinkResolver.suggestedExtension(url: "https://cdn.example.com/a.mp4", filenameHint: nil, format: "video/x-iso"),
+            "iso"
+        )
+        XCTAssertEqual(PlaybackLinkResolver.sanitizedFilename(base: "片名 / 第 1 集", extension: "mkv"), "片名 第 1 集.mkv")
     }
 
     // MARK: - Real-world checks (opt-in)
