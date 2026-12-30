@@ -107,9 +107,24 @@ final class PlaybackKeepAlive {
     private func handleInterruption(_ notification: Notification) {
         guard isActive,
               let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-              let type = AVAudioSession.InterruptionType(rawValue: rawType),
-              type == .ended else { return }
-        try? AVAudioSession.sharedInstance().setActive(true)
+              let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
+        if type == .began {
+            // Infuse or SenPlayer may activate an exclusive playback session when it starts. Reactivate our mixed
+            // session shortly afterwards so the silent audio (and the loopback proxy) keeps running in the background.
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                await MainActor.run { self?.reactivateSession() }
+            }
+        } else if type == .ended {
+            reactivateSession()
+        }
+    }
+
+    private func reactivateSession() {
+        guard isActive else { return }
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        try? session.setActive(true)
         silentPlayer?.play()
     }
 

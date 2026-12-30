@@ -843,7 +843,7 @@ private struct PlaybackSheet: View {
                     .foregroundStyle(Color.thText)
                 Spacer()
                 Button {
-                    copy(option.url)
+                    copy(externalURL(for: option))
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
@@ -863,13 +863,21 @@ private struct PlaybackSheet: View {
                 .lineLimit(3)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
-            Text("名称：\(option.name) · 请求头：\(resolution?.headers.count ?? 0) 项" + formatSuffix(option))
+            Text("名称：\(displayName(for: option)) · 请求头：\(resolution?.headers.count ?? 0) 项" + formatSuffix(option))
                 .font(.system(size: 12))
                 .foregroundStyle(Color.thTertiary)
         }
         .padding(15)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(radius: 20)
+    }
+
+    private func displayName(for option: PlayOption) -> String {
+        option.name == "默认" ? target.line.name : option.name
+    }
+
+    private func externalURL(for option: PlayOption) -> String {
+        PlaybackLinkResolver.directUpstreamURL(from: option.url) ?? option.url
     }
 
     private func formatSuffix(_ option: PlayOption) -> String {
@@ -970,8 +978,8 @@ private struct PlaybackSheet: View {
                     }
                 }
                 RowDivider()
-                systemRow(icon: copied ? "checkmark.circle.fill" : "doc.on.doc", title: copied ? "已复制地址" : "复制地址", subtitle: "复制当前选中的解析地址到剪贴板") {
-                    if let url = selectedOption?.url { copy(url) }
+                systemRow(icon: copied ? "checkmark.circle.fill" : "doc.on.doc", title: copied ? "已复制地址" : "复制地址", subtitle: "优先复制可脱离本机代理使用的上游直链") {
+                    if let option = selectedOption { copy(externalURL(for: option)) }
                 }
             }
             .glassCard(radius: 22)
@@ -1184,15 +1192,16 @@ private struct PlaybackSheet: View {
     private func presentShare() {
         guard let option = selectedOption else { return }
         let effectiveRoute = MediaRoute(siteKey: route.siteKey, item: target.item)
-        app.recordShareOrCopy(mediaURL: option.url, optionName: option.name, route: effectiveRoute, line: target.line, episode: target.episode, playerName: "系统分享")
-        shareItems = [option.url]
+        let url = externalURL(for: option)
+        app.recordShareOrCopy(mediaURL: url, optionName: option.name, route: effectiveRoute, line: target.line, episode: target.episode, playerName: "系统分享")
+        shareItems = [url]
         showShare = true
     }
 
     private func openInBrowser() {
-        guard let option = selectedOption, let url = URL(string: option.url) else { return }
+        guard let option = selectedOption, let url = URL(string: externalURL(for: option)) else { return }
         let effectiveRoute = MediaRoute(siteKey: route.siteKey, item: target.item)
-        app.recordShareOrCopy(mediaURL: option.url, optionName: option.name, route: effectiveRoute, line: target.line, episode: target.episode, playerName: "浏览器")
+        app.recordShareOrCopy(mediaURL: url.absoluteString, optionName: option.name, route: effectiveRoute, line: target.line, episode: target.episode, playerName: "浏览器")
         UIApplication.shared.open(url)
     }
 

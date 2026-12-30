@@ -813,6 +813,7 @@ final class AppModel {
 
     func handleCallback(url: URL) -> Bool {
         guard let event = PlayerCallbackParser.parse(url) else { return false }
+        PlaybackKeepAlive.shared.stop()
         let playerName = event.player?.displayName ?? "外部播放器"
         guard let requestID = event.requestID else {
             log(.warning, stage: "回调", message: "收到缺少 request-id 的播放回调", detail: url.absoluteString)
@@ -822,7 +823,6 @@ final class AppModel {
             log(.warning, stage: "回调", message: "收到未匹配的播放回调", detail: "\(playerName) · \(requestID.uuidString)")
             return true
         }
-        PlaybackKeepAlive.shared.stop()
         var entry = history[index]
         switch event.kind {
         case .success:

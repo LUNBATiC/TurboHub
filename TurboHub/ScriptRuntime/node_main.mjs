@@ -497,6 +497,8 @@ function forwardMediaRequest(req, res, session) {
     if (!targetIsLoopback) {
       Object.assign(headers, session.fallbackHeaders || {});
       Object.assign(headers, session.headers || {});
+    } else if (Object.keys(session.headers || {}).length > 0) {
+      Object.assign(headers, session.headers || {});
     }
     if (rangeHeader && !headers.range) headers.range = Array.isArray(rangeHeader) ? rangeHeader[0] : String(rangeHeader);
     if (!headers['accept-encoding']) headers['accept-encoding'] = 'identity';

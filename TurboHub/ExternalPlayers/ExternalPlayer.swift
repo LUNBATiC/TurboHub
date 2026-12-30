@@ -61,9 +61,9 @@ enum ExternalPlayerID: String, CaseIterable, Identifiable, Codable {
     var engineSummary: String {
         switch self {
         case .infuse:
-            return "Firecore 自研播放引擎：原生支持 MKV、MP4、MOV、ISO 蓝光原盘、HDR / Dolby Vision 与常见音轨；从 HTTP 地址读取时不会附带第三方 App 的自定义请求头。"
+            return "Firecore 自研播放引擎：原生支持 MKV、MP4、MOV、ISO 蓝光原盘、HDR / Dolby Vision 与常见音轨；通过 URL Scheme 读取 HTTP 地址时不会附带第三方 App 的自定义请求头。"
         case .senplayer:
-            return "苹果原生渲染链路 + 自研解复用/FFmpeg 架构：支持 MKV、MP4、MOV、ISO 蓝光原盘、4K / 8K、HDR / Dolby Vision 与全景声；通过 URL Scheme 只接收一个媒体地址。"
+            return "以苹果原生播放与渲染链路为核心，并扩展 MKV、ISO 蓝光原盘等容器支持，支持 4K / 8K、HDR / Dolby Vision 与全景声；公开的 URL Scheme 只接收一个媒体地址。"
         }
     }
 
