@@ -1,0 +1,875 @@
+import Foundation
+import Observation
+import SwiftUI
+
+// MARK: - Navigation
+
+struct MediaRoute: Hashable {
+    var siteKey: String
+    var item: MediaItem
+}
+
+enum AppRoute: Hashable {
+    case search
+    case settings
+    case libraries
+    case externalPlayers
+    case diagnostics
+    case about
+    case history
+    case detail(MediaRoute)
+    case webCenter(URL)
+}
+
+struct BannerMessage: Identifiable, Equatable {
+    enum Kind: Equatable {
+        case info
+        case success
+        case error
+    }
+
+    let id = UUID()
+    let kind: Kind
+    let text: String
+}
+
+enum PlayerLaunchOutcome {
+    case success
+    case failure(String)
+}
+
+@MainActor
+@Observable
+final class AppModel {
+    let repository: LibraryRepository
+
+    var libraries: [MediaLibrary]
+    var activeLibraryID: UUID?
+    var history: [PlaybackHistoryEntry]
+    var diagnostics: [DiagnosticEvent]
+
+    var session: ActiveSession?
+    var path: [AppRoute] = []
+    var banner: BannerMessage?
+
+    var isActivating = false
+    var activationError: SourceFailure?
+    var didBootstrap = false
+
+    private static let activeLibraryKey = "TurboHub.activeLibraryID"
+
+    init(repository: LibraryRepository = LibraryRepository(rootURL: LibraryRepository.defaultRootURL())) {
+        self.repository = repository
+        self.libraries = repository.loadLibraries()
+        self.history = repository.loadHistory()
+        self.diagnostics = repository.loadDiagnostics()
+        let saved = UserDefaults.standard.string(forKey: Self.activeLibraryKey).flatMap(UUID.init(uuidString:))
+        if let saved, libraries.contains(where: { $0.id == saved }) {
+            activeLibraryID = saved
+        } else if let first = libraries.first {
+            activeLibraryID = first.id
+            persistActiveLibrary(first.id)
+        }
+    }
+
+    // MARK: - Basic state
+
+    var activeLibrary: MediaLibrary? {
+        guard let activeLibraryID else { return nil }
+        return libraries.first { $0.id == activeLibraryID }
+    }
+
+    var hasLibraries: Bool { !libraries.isEmpty }
+
+    var historyForActiveLibrary: [PlaybackHistoryEntry] {
+        guard let activeLibraryID else { return history }
+        return history.filter { $0.libraryID == activeLibraryID }
+    }
+
+    /// Latest entry per title for the "正在追剧" row.
+    var uniqueRecentHistory: [PlaybackHistoryEntry] {
+        var seen: Set<String> = []
+        var result: [PlaybackHistoryEntry] = []
+        for entry in historyForActiveLibrary {
+            let key = entry.siteKey + "|" + entry.itemID
+            if seen.contains(key) { continue }
+            seen.insert(key)
+            result.append(entry)
+            if result.count >= 12 { break }
+        }
+        return result
+    }
+
+    func log(_ level: DiagnosticLevel, stage: String, message: String, detail: String? = nil, durationMs: Int? = nil) {
+        let event = DiagnosticEvent(level: level, stage: stage, message: message, detail: detail, durationMs: durationMs)
+        diagnostics.insert(event, at: 0)
+        if diagnostics.count > 250 {
+            diagnostics.removeLast(diagnostics.count - 250)
+        }
+        try? repository.saveDiagnostics(diagnostics)
+    }
+
+    func showBanner(_ text: String, kind: BannerMessage.Kind = .info) {
+        let message = BannerMessage(kind: kind, text: text)
+        banner = message
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_200_000_000)
+            if self?.banner?.id == message.id {
+                self?.banner = nil
+            }
+        }
+    }
+
+    private func persistActiveLibrary(_ id: UUID?) {
+        if let id {
+            UserDefaults.standard.set(id.uuidString, forKey: Self.activeLibraryKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.activeLibraryKey)
+        }
+    }
+
+    private func trimmed(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
+    private func normalizedEmoji(_ value: String?) -> String? {
+        guard let trimmed = trimmed(value) else { return nil }
+        return String(trimmed.prefix(8))
+    }
+
+    private func formattedBytes(_ count: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .file)
+    }
+
+    // MARK: - Lifecycle
+
+    func bootstrap() async {
+        guard !didBootstrap else { return }
+        didBootstrap = true
+        guard session == nil else { return }
+        if let id = activeLibraryID {
+            await activateLibrary(id: id)
+        }
+    }
+
+    func refreshActiveLibrary() async {
+        guard let id = activeLibraryID else { return }
+        if let session, session.hasLoadedSite, activationError == nil {
+            await session.refreshCurrent()
+        } else {
+            await activateLibrary(id: id)
+        }
+    }
+
+    func activateLibrary(id: UUID) async {
+        guard let library = libraries.first(where: { $0.id == id }) else { return }
+        activeLibraryID = id
+        persistActiveLibrary(id)
+        isActivating = true
+        activationError = nil
+        session = nil
+        log(.info, stage: "连接", message: "正在连接 \(library.displayName)", detail: "\(library.kindLabel) · \(library.hostLabel)")
+
+        do {
+            let newSession = try await buildSession(for: library)
+            if let index = libraries.firstIndex(where: { $0.id == id }) {
+                libraries[index] = newSession.library
+                try? repository.saveLibraries(libraries)
+            }
+            session = newSession
+            isActivating = false
+            let siteText = newSession.selectedSite?.name ?? "未选择站点"
+            log(.success, stage: "连接", message: "\(newSession.library.displayName) 已连接", detail: "\(newSession.sites.count) 个站点 · \(siteText)")
+            let target = newSession
+            Task { @MainActor in
+                await target.loadSelectedSite()
+            }
+        } catch {
+            isActivating = false
+            let failure = (error as? SourceFailure) ?? SourceFailure(kind: .runtime, title: "连接失败", message: error.readableMessage, retryable: true)
+            activationError = failure
+            log(.error, stage: "连接", message: "\(library.displayName) 连接失败", detail: [failure.localizedSummary, failure.detail].compactMap { $0 }.joined(separator: "\n"))
+        }
+    }
+
+    private func buildSession(for library: MediaLibrary) async throws -> ActiveSession {
+        switch library.kind {
+        case .openService:
+            guard let endpoint = library.endpoint,
+                  let base = URL(string: endpoint.baseURL),
+                  let configURL = URL(string: endpoint.configURL) else {
+                throw SourceFailure(kind: .invalidInput, title: "媒体库缺少地址", message: "请重新添加这个 Open 服务，或填写正确的 /config 地址")
+            }
+            let transport = URLSessionTransport(baseURL: base, configURL: configURL)
+            let client = OpenAPIClient(transport: transport)
+            let config = try await client.fetchConfig()
+            var updated = library
+            updated.config = config
+            updated.metadata = config.metadata ?? updated.metadata
+            updated.lastConnectedAt = Date()
+            updated.updatedAt = Date()
+            let identity = LibraryNameResolver.resolve(
+                manualName: updated.manualName,
+                manualEmoji: updated.manualEmoji,
+                preferMetadata: updated.preferLibraryMetadata,
+                metadata: updated.metadata,
+                fallbackName: updated.hostLabel
+            )
+            updated.displayName = identity.name
+            updated.emoji = identity.emoji
+            let site = ActiveSession.defaultSite(in: config, preferredKey: updated.activeSiteKey)
+            updated.activeSiteKey = site?.key
+            return ActiveSession(libraryID: updated.id, library: updated, client: client, config: config, runtimePort: nil, selectedSiteID: site?.id)
+
+        case .catPaw:
+            guard let bundle = repository.loadBundle(for: library.id) else {
+                throw SourceFailure(kind: .script, title: "找不到本地脚本", message: "这个媒体库的 index.js 已不在本地，请重新校验脚本或删除后重新添加", retryable: false)
+            }
+            let scriptURL = repository.scriptURL(for: library.id)
+            let configURL = repository.configURL(for: library.id)
+            let hasConfig = bundle.configData != nil && FileManager.default.fileExists(atPath: configURL.path)
+            let profile = repository.nodeProfileDirectory(for: library.id)
+            let transport = LocalNodeTransport(
+                scriptPath: scriptURL.path,
+                configPath: hasConfig ? configURL.path : nil,
+                profileDirectory: profile.path
+            )
+            let client = OpenAPIClient(transport: transport)
+            let config = try await client.fetchConfig()
+            let runtimePort = await NodeHostClient.shared.runningBundlePort()
+            guard runtimePort > 0 else {
+                throw SourceFailure(kind: .runtime, title: "本机脚本没有启动", message: "脚本已加载，但没有返回本地服务端口。请重试，或重新校验脚本。", retryable: true)
+            }
+            var updated = library
+            updated.config = config
+            updated.metadata = config.metadata ?? updated.metadata
+            updated.lastConnectedAt = Date()
+            updated.updatedAt = Date()
+            if updated.metadata != nil {
+                let identity = LibraryNameResolver.resolve(
+                    manualName: updated.manualName,
+                    manualEmoji: updated.manualEmoji,
+                    preferMetadata: updated.preferLibraryMetadata,
+                    metadata: updated.metadata,
+                    fallbackName: updated.isLocalImport ? "本地猫源" : updated.hostLabel
+                )
+                updated.displayName = identity.name
+                updated.emoji = identity.emoji
+            }
+            let site = ActiveSession.defaultSite(in: config, preferredKey: updated.activeSiteKey)
+            updated.activeSiteKey = site?.key
+            return ActiveSession(libraryID: updated.id, library: updated, client: client, config: config, runtimePort: runtimePort, selectedSiteID: site?.id)
+        }
+    }
+
+    // MARK: - Site switching
+
+    func chooseSite(_ site: OpenSite) async {
+        guard let session else { return }
+        session.resetForNewSite(site)
+        if let index = libraries.firstIndex(where: { $0.id == session.libraryID }) {
+            libraries[index].activeSiteKey = site.key
+            libraries[index].updatedAt = Date()
+            session.library = libraries[index]
+            try? repository.saveLibraries(libraries)
+        }
+        log(.info, stage: "站点", message: "已切换到 \(site.name)", detail: site.api)
+        await session.loadSelectedSite()
+    }
+
+    // MARK: - Inspectors (used by connect & source settings)
+
+    func inspectCatPaw(rawInput: String) async -> CatPawInspection {
+        log(.info, stage: "检测", message: "开始检测 CatPaw 入口", detail: rawInput)
+        let started = Date()
+        let result = await CatPawInspector.inspect(rawInput: rawInput)
+        let elapsed = Int(Date().timeIntervalSince(started) * 1000)
+        if let failure = result.failure {
+            log(.error, stage: "检测", message: "检测未通过：\(failure.title)", detail: [failure.localizedSummary, failure.detail].compactMap { $0 }.joined(separator: "\n"), durationMs: elapsed)
+        } else if let package = result.package {
+            var parts = ["\(result.planSummary)", formattedBytes(package.approval.scriptBytes)]
+            parts.append(package.approval.checksumVerified ? "MD5 一致" : "未提供 MD5，已记录 SHA-256")
+            parts.append("脚本校验通过，尚未运行")
+            log(.success, stage: "检测", message: "CatPaw 脚本校验通过（尚未运行）", detail: parts.joined(separator: " · "), durationMs: elapsed)
+        }
+        return result
+    }
+
+    func inspectOpen(rawInput: String, forcedOpenMode: Bool = false) async -> OpenInspection {
+        log(.info, stage: "检测", message: "开始检测 Open 服务", detail: rawInput)
+        let started = Date()
+        let result = await OpenServiceInspector.inspect(rawInput: rawInput, forcedOpenMode: forcedOpenMode)
+        let elapsed = Int(Date().timeIntervalSince(started) * 1000)
+        if let failure = result.failure {
+            log(.error, stage: "检测", message: "Open 服务检测未通过：\(failure.title)", detail: [failure.localizedSummary, failure.detail].compactMap { $0 }.joined(separator: "\n"), durationMs: elapsed)
+        } else if let config = result.config {
+            log(.success, stage: "检测", message: "Open 服务 /config 读取成功", detail: "\(config.videoSites.count) 个视频站点 · \(result.endpoint?.configURL ?? "")", durationMs: elapsed)
+        }
+        return result
+    }
+
+    func inspectLocalFile(url: URL) -> CatPawInspection {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let name = url.lastPathComponent
+        let lower = name.lowercased()
+        let result: CatPawInspection
+
+        if lower.hasSuffix(".config.js") {
+            result = CatPawInspection(
+                package: nil,
+                steps: [.failure("检查本地文件", detail: "请选择 index.js 或 dist.zip，配置文件会从同目录自动读取")],
+                failure: SourceFailure(kind: .invalidInput, title: "请选择 index.js 或 dist.zip", message: "index.config.js 是可选配置，不能单独作为脚本导入"),
+                normalizedInput: name,
+                planSummary: "本地文件 · \(name)",
+                host: name
+            )
+        } else if lower.hasSuffix(".zip") {
+            do {
+                let data = try Data(contentsOf: url)
+                result = CatPawInspector.inspectLocalArchive(data: data, filename: name)
+            } catch {
+                result = CatPawInspection(
+                    package: nil,
+                    steps: [.failure("读取本地文件", detail: error.localizedDescription)],
+                    failure: SourceFailure(kind: .invalidInput, title: "无法读取本地文件", message: error.localizedDescription),
+                    normalizedInput: name,
+                    planSummary: "本地压缩包 · \(name)",
+                    host: name
+                )
+            }
+        } else if lower.hasSuffix(".js") || lower.hasSuffix(".mjs") {
+            do {
+                let data = try Data(contentsOf: url)
+                let sibling = url.deletingLastPathComponent().appendingPathComponent("index.config.js")
+                let configData = try? Data(contentsOf: sibling)
+                result = CatPawInspector.inspectLocalScript(scriptData: data, configData: configData, filename: name)
+            } catch {
+                result = CatPawInspection(
+                    package: nil,
+                    steps: [.failure("读取本地文件", detail: error.localizedDescription)],
+                    failure: SourceFailure(kind: .invalidInput, title: "无法读取本地文件", message: error.localizedDescription),
+                    normalizedInput: name,
+                    planSummary: "本地脚本 · \(name)",
+                    host: name
+                )
+            }
+        } else {
+            result = CatPawInspection(
+                package: nil,
+                steps: [.failure("检查本地文件", detail: "只支持 .zip 分发包或 .js 脚本文件")],
+                failure: SourceFailure(kind: .invalidInput, title: "不支持的文件类型", message: "请选择 CatPaw dist.zip（压缩包）或 index.js（脚本文件）"),
+                normalizedInput: name,
+                planSummary: "本地文件 · \(name)",
+                host: name
+            )
+        }
+
+        if let failure = result.failure {
+            log(.error, stage: "本地导入", message: "本地文件检测未通过", detail: failure.localizedSummary)
+        } else if let package = result.package {
+            log(.success, stage: "本地导入", message: "本地猫源包检测通过（尚未运行）", detail: "\(result.planSummary) · \(formattedBytes(package.approval.scriptBytes))")
+        }
+        return result
+    }
+
+    // MARK: - Creating libraries
+
+    func createOpenLibrary(inspection: OpenInspection, manualName: String?, manualEmoji: String?, preferMetadata: Bool) async throws -> MediaLibrary {
+        guard let config = inspection.config, let endpoint = inspection.endpoint else {
+            throw inspection.failure ?? SourceFailure.invalidInput("Open 服务检测尚未通过")
+        }
+        guard let base = URL(string: endpoint.baseURL), let configURL = URL(string: endpoint.configURL) else {
+            throw SourceFailure.invalidInput("Open 服务地址无效")
+        }
+        let cleanName = trimmed(manualName)
+        let cleanEmoji = normalizedEmoji(manualEmoji)
+        let identity = LibraryNameResolver.resolve(
+            manualName: cleanName,
+            manualEmoji: cleanEmoji,
+            preferMetadata: preferMetadata,
+            metadata: config.metadata,
+            fallbackName: endpoint.host
+        )
+        let site = ActiveSession.defaultSite(in: config, preferredKey: nil)
+        let library = MediaLibrary(
+            kind: .openService,
+            displayName: identity.name,
+            emoji: identity.emoji,
+            inputURL: inspection.normalizedInput,
+            manualName: cleanName,
+            manualEmoji: cleanEmoji,
+            preferLibraryMetadata: preferMetadata,
+            endpoint: endpoint,
+            metadata: config.metadata,
+            config: config,
+            activeSiteKey: site?.key,
+            lastConnectedAt: Date()
+        )
+        libraries.insert(library, at: 0)
+        activeLibraryID = library.id
+        persistActiveLibrary(library.id)
+        try? repository.saveLibraries(libraries)
+
+        let client = OpenAPIClient(transport: URLSessionTransport(baseURL: base, configURL: configURL))
+        let session = ActiveSession(libraryID: library.id, library: library, client: client, config: config, runtimePort: nil, selectedSiteID: site?.id)
+        self.session = session
+        activationError = nil
+        isActivating = false
+        path = []
+        var metaParts: [String] = ["Open 服务", endpoint.configURL, "\(config.videoSites.count) 个站点"]
+        if identity.usedLibraryMetadata { metaParts.append("优先使用媒体库元数据") }
+        log(.success, stage: "连接", message: "\(library.displayName) 已保存并连接", detail: metaParts.joined(separator: " · "))
+        Task { @MainActor in await session.loadSelectedSite() }
+        return library
+    }
+
+    func createCatPawLibrary(inspection: CatPawInspection, manualName: String?, manualEmoji: String?, preferMetadata: Bool) async throws -> MediaLibrary {
+        guard let package = inspection.package else {
+            throw inspection.failure ?? SourceFailure.invalidInput("CatPaw 脚本检测尚未通过")
+        }
+        let cleanName = trimmed(manualName)
+        let cleanEmoji = normalizedEmoji(manualEmoji)
+        let origin = package.approval.origin
+        let isRemote = origin == .remoteChecksum || origin == .remoteScript || origin == .remoteArchive
+        let fallbackName: String
+        if isRemote {
+            fallbackName = inspection.host ?? "猫源媒体库"
+        } else if origin == .localArchive {
+            fallbackName = "本地猫源包"
+        } else {
+            fallbackName = "本地猫源脚本"
+        }
+        let identity = LibraryNameResolver.resolve(
+            manualName: cleanName,
+            manualEmoji: cleanEmoji,
+            preferMetadata: preferMetadata,
+            metadata: nil,
+            fallbackName: fallbackName
+        )
+        let id = UUID()
+        var approval = package.approval
+        approval.trustedAt = Date()
+        let inputURL: String? = isRemote ? (package.approval.checksumURL ?? package.approval.sourceURL ?? inspection.normalizedInput) : nil
+        let library = MediaLibrary(
+            id: id,
+            kind: .catPaw,
+            displayName: identity.name,
+            emoji: identity.emoji,
+            inputURL: inputURL,
+            manualName: cleanName,
+            manualEmoji: cleanEmoji,
+            preferLibraryMetadata: preferMetadata,
+            endpoint: nil,
+            metadata: nil,
+            script: approval,
+            config: nil,
+            activeSiteKey: nil,
+            lastConnectedAt: nil
+        )
+
+        let previousActiveID = activeLibraryID
+        let previousSession = session
+        let previousLibraries = libraries
+
+        do {
+            try repository.saveBundle(for: id, scriptData: package.scriptData, configData: package.configData)
+        } catch {
+            throw SourceFailure(kind: .runtime, title: "保存脚本失败", message: "无法把脚本写入应用数据目录：\(error.localizedDescription)")
+        }
+
+        libraries.insert(library, at: 0)
+        activeLibraryID = id
+        persistActiveLibrary(id)
+        try? repository.saveLibraries(libraries)
+        log(.info, stage: "脚本", message: "已确认信任脚本并保存", detail: "SHA-256 \(approval.scriptSHA256.prefix(20))… · \(formattedBytes(approval.scriptBytes)) · 准备在本机运行")
+
+        do {
+            let newSession = try await buildSession(for: library)
+            if let index = libraries.firstIndex(where: { $0.id == id }) {
+                libraries[index] = newSession.library
+                try? repository.saveLibraries(libraries)
+            }
+            session = newSession
+            activationError = nil
+            isActivating = false
+            path = []
+            log(.success, stage: "连接", message: "\(newSession.library.displayName) 已保存并连接", detail: "本机 Node 运行时 · \(newSession.sites.count) 个站点 · \(newSession.selectedSite?.name ?? "")")
+            Task { @MainActor in await newSession.loadSelectedSite() }
+            return newSession.library
+        } catch {
+            // Roll back the new library so a failed first run never leaves a broken entry behind.
+            libraries = previousLibraries
+            activeLibraryID = previousActiveID
+            persistActiveLibrary(previousActiveID)
+            try? repository.saveLibraries(libraries)
+            repository.removeLibraryFiles(for: id)
+            session = previousSession
+            let failure = (error as? SourceFailure) ?? SourceFailure(kind: .script, title: "猫源脚本运行失败", message: error.readableMessage)
+            log(.error, stage: "脚本", message: "猫源脚本首次运行失败", detail: [failure.localizedSummary, failure.detail].compactMap { $0 }.joined(separator: "\n"))
+            throw failure
+        }
+    }
+
+    // MARK: - Source settings
+
+    func updateLibrarySettings(id: UUID, manualName: String?, manualEmoji: String?, preferMetadata: Bool) {
+        guard let index = libraries.firstIndex(where: { $0.id == id }) else { return }
+        var library = libraries[index]
+        library.manualName = trimmed(manualName)
+        library.manualEmoji = normalizedEmoji(manualEmoji)
+        library.preferLibraryMetadata = preferMetadata
+        let metadata = library.metadata ?? library.config?.metadata
+        let identity = LibraryNameResolver.resolve(
+            manualName: library.manualName,
+            manualEmoji: library.manualEmoji,
+            preferMetadata: preferMetadata,
+            metadata: metadata,
+            fallbackName: library.isLocalImport ? "本地猫源" : library.hostLabel
+        )
+        library.displayName = identity.name
+        library.emoji = identity.emoji
+        library.updatedAt = Date()
+        libraries[index] = library
+        if session?.libraryID == id {
+            session?.library = library
+        }
+        try? repository.saveLibraries(libraries)
+        log(.info, stage: "媒体库", message: "已更新 \(library.displayName) 的显示设置", detail: identity.usedLibraryMetadata ? "正在优先使用媒体库元数据" : "使用自定义简称与图标")
+    }
+
+    func deleteLibrary(id: UUID) async {
+        guard let index = libraries.firstIndex(where: { $0.id == id }) else { return }
+        let removed = libraries[index]
+        let wasActive = activeLibraryID == id
+        libraries.remove(at: index)
+        repository.removeLibraryFiles(for: id)
+        history.removeAll { $0.libraryID == id }
+        try? repository.saveHistory(history)
+        log(.warning, stage: "媒体库", message: "已删除媒体库 \(removed.displayName)")
+        if wasActive {
+            session = nil
+            activationError = nil
+            isActivating = false
+            activeLibraryID = libraries.first?.id
+            persistActiveLibrary(activeLibraryID)
+            try? repository.saveLibraries(libraries)
+            if let next = activeLibraryID {
+                await activateLibrary(id: next)
+            } else {
+                path = []
+            }
+        } else {
+            try? repository.saveLibraries(libraries)
+        }
+    }
+
+    /// Replaces the local script bundle after the user trusts an updated checksum/fingerprint. Rolls back on failure.
+    func replaceCatPawBundle(libraryID: UUID, inspection: CatPawInspection) async throws -> MediaLibrary {
+        guard let package = inspection.package else {
+            throw inspection.failure ?? SourceFailure.invalidInput("脚本检测尚未通过")
+        }
+        guard let index = libraries.firstIndex(where: { $0.id == libraryID }) else {
+            throw SourceFailure(kind: .invalidInput, title: "媒体库不存在", message: "该媒体库可能已被删除")
+        }
+        let previousLibrary = libraries[index]
+        let previousBundle = repository.loadBundle(for: libraryID)
+        let origin = package.approval.origin
+        let isRemote = origin == .remoteChecksum || origin == .remoteScript || origin == .remoteArchive
+        var approval = package.approval
+        approval.trustedAt = Date()
+        var updated = previousLibrary
+        updated.script = approval
+        if isRemote {
+            updated.inputURL = package.approval.checksumURL ?? package.approval.sourceURL ?? inspection.normalizedInput
+        }
+        updated.updatedAt = Date()
+        let identity = LibraryNameResolver.resolve(
+            manualName: updated.manualName,
+            manualEmoji: updated.manualEmoji,
+            preferMetadata: updated.preferLibraryMetadata,
+            metadata: updated.metadata,
+            fallbackName: updated.isLocalImport ? "本地猫源" : updated.hostLabel
+        )
+        updated.displayName = identity.name
+        updated.emoji = identity.emoji
+
+        do {
+            try repository.saveBundle(for: libraryID, scriptData: package.scriptData, configData: package.configData)
+        } catch {
+            throw SourceFailure(kind: .runtime, title: "保存脚本失败", message: error.localizedDescription)
+        }
+        libraries[index] = updated
+        try? repository.saveLibraries(libraries)
+        log(.info, stage: "脚本", message: "已确认新的脚本指纹并保存", detail: "SHA-256 \(approval.scriptSHA256.prefix(20))… · \(formattedBytes(approval.scriptBytes))")
+
+        do {
+            let newSession = try await buildSession(for: updated)
+            libraries[index] = newSession.library
+            try? repository.saveLibraries(libraries)
+            let wasActive = activeLibraryID == libraryID
+            if wasActive {
+                session = newSession
+                activationError = nil
+                log(.success, stage: "连接", message: "\(newSession.library.displayName) 已更新并重新连接", detail: "\(newSession.sites.count) 个站点")
+                Task { @MainActor in await newSession.loadSelectedSite() }
+            }
+            return newSession.library
+        } catch {
+            libraries[index] = previousLibrary
+            if let previousBundle {
+                try? repository.saveBundle(for: libraryID, scriptData: previousBundle.scriptData, configData: previousBundle.configData)
+            }
+            try? repository.saveLibraries(libraries)
+            let failure = (error as? SourceFailure) ?? SourceFailure(kind: .script, title: "新脚本运行失败", message: error.readableMessage)
+            log(.error, stage: "脚本", message: "新脚本运行失败，已恢复上一个版本", detail: [failure.localizedSummary, failure.detail].compactMap { $0 }.joined(separator: "\n"))
+            throw failure
+        }
+    }
+
+    // MARK: - History & external playback
+
+    func resumePosition(for route: MediaRoute, line: PlayLine, episode: Episode) -> Double? {
+        guard let session else { return nil }
+        guard let entry = history.first(where: {
+            $0.libraryID == session.libraryID && $0.siteKey == route.siteKey && $0.itemID == route.item.id &&
+                $0.lineFlag == line.flag && $0.episodeID == episode.episodeID
+        }) else { return nil }
+        guard let progress = entry.progressSeconds, progress >= 5 else { return nil }
+        if entry.completed == true { return nil }
+        if let duration = entry.durationSeconds, duration > 0, progress >= duration - 15 { return nil }
+        return progress
+    }
+
+    @discardableResult
+    private func upsertHistory(_ incoming: PlaybackHistoryEntry) -> PlaybackHistoryEntry {
+        var entry = incoming
+        if let index = history.firstIndex(where: {
+            $0.libraryID == entry.libraryID && $0.siteKey == entry.siteKey && $0.itemID == entry.itemID &&
+                $0.lineFlag == entry.lineFlag && $0.episodeID == entry.episodeID
+        }) {
+            let existing = history[index]
+            entry.id = existing.id
+            entry.progressSeconds = existing.progressSeconds
+            entry.durationSeconds = existing.durationSeconds
+            entry.completed = existing.completed
+            entry.progressSource = existing.progressSource
+            entry.progressUpdatedAt = existing.progressUpdatedAt
+            history.remove(at: index)
+        }
+        history.insert(entry, at: 0)
+        if history.count > 80 {
+            history.removeLast(history.count - 80)
+        }
+        try? repository.saveHistory(history)
+        return entry
+    }
+
+    private func makeHistoryEntry(
+        session: ActiveSession,
+        site: OpenSite,
+        route: MediaRoute,
+        line: PlayLine,
+        episode: Episode,
+        mediaURL: String,
+        optionName: String?,
+        playerID: String?,
+        playerName: String?,
+        requestID: String?
+    ) -> PlaybackHistoryEntry {
+        PlaybackHistoryEntry(
+            libraryID: session.libraryID,
+            libraryName: session.library.displayName,
+            siteKey: site.key,
+            siteName: site.name,
+            itemID: route.item.id,
+            itemTitle: route.item.title,
+            posterURL: route.item.poster,
+            lineFlag: line.flag,
+            lineName: line.name,
+            episodeName: episode.name,
+            episodeID: episode.episodeID,
+            mediaURL: mediaURL,
+            optionName: optionName,
+            playedAt: Date(),
+            playerID: playerID,
+            playerName: playerName,
+            requestID: requestID
+        )
+    }
+
+    func launchPlayer(
+        player: ExternalPlayerID,
+        mediaURL: String,
+        optionName: String?,
+        route: MediaRoute,
+        line: PlayLine,
+        episode: Episode,
+        startPosition: Double?
+    ) async -> PlayerLaunchOutcome {
+        guard let session else { return .failure("当前没有已连接的媒体库") }
+        guard let site = session.sites.first(where: { $0.key == route.siteKey }) ?? session.selectedSite else {
+            return .failure("找不到条目所属的站点，请返回后重试")
+        }
+        guard ExternalPlayerAdapter.isInstalled(player) else {
+            return .failure("未检测到 \(player.displayName)。请先在 App Store 安装，或使用“系统分享”交给已安装的播放器。")
+        }
+        let requestID = UUID()
+        let callbackBase = ExternalPlayerAdapter.callbackURLs(requestID: requestID, player: player)
+        let filename = "\(route.item.title) - \(episode.name)"
+        let request = PlayerLaunchRequest(
+            mediaURL: mediaURL,
+            filename: filename,
+            startPosition: startPosition,
+            requestID: requestID,
+            callbackBase: callbackBase
+        )
+        guard let launchURL = ExternalPlayerAdapter.buildURL(for: player, request: request) else {
+            return .failure("无法构造 \(player.displayName) 的调用地址")
+        }
+        let opened = await ExternalPlayerAdapter.open(launchURL)
+        guard opened else {
+            log(.error, stage: "外部播放", message: "无法打开 \(player.displayName)", detail: messageForOpenFailure(player))
+            return .failure(messageForOpenFailure(player))
+        }
+        let entry = makeHistoryEntry(
+            session: session,
+            site: site,
+            route: route,
+            line: line,
+            episode: episode,
+            mediaURL: mediaURL,
+            optionName: optionName,
+            playerID: player.rawValue,
+            playerName: player.displayName,
+            requestID: requestID.uuidString
+        )
+        upsertHistory(entry)
+        let host = URL(string: mediaURL)?.host ?? "本地/相对地址"
+        log(.success, stage: "外部播放", message: "已交给 \(player.displayName)", detail: "\(route.item.title) · \(episode.name) · \(line.name) · \(host)" + (player.supportsProgressCallback ? " · 等待回调进度" : " · 该播放器不回传进度"))
+        return .success
+    }
+
+    private func messageForOpenFailure(_ player: ExternalPlayerID) -> String {
+        switch player {
+        case .infuse: return "无法打开 Infuse。请确认已安装支持 URL Scheme 的 Infuse 8.4.7 或更新版本。"
+        case .vidhub: return "无法打开 VidHub。请确认已安装最新版 VidHub（使用 open-vidhub:// /play 接口）。"
+        case .senplayer: return "无法打开 SenPlayer。请确认已安装 SenPlayer，且版本支持 senplayer://x-callback-url/play。"
+        case .vlc: return "无法打开 VLC。请确认已安装 VLC for iOS，且版本支持 vlc-x-callback://。"
+        }
+    }
+
+    func recordShareOrCopy(mediaURL: String, optionName: String?, route: MediaRoute, line: PlayLine, episode: Episode, playerName: String) {
+        guard let session, let site = session.sites.first(where: { $0.key == route.siteKey }) ?? session.selectedSite else { return }
+        let entry = makeHistoryEntry(
+            session: session,
+            site: site,
+            route: route,
+            line: line,
+            episode: episode,
+            mediaURL: mediaURL,
+            optionName: optionName,
+            playerID: "handoff",
+            playerName: playerName,
+            requestID: nil
+        )
+        upsertHistory(entry)
+        log(.info, stage: "外部播放", message: "已通过\(playerName)交出地址", detail: "\(route.item.title) · \(episode.name) · \(line.name) · 不承诺回传进度")
+    }
+
+    func handleCallback(url: URL) -> Bool {
+        guard let event = PlayerCallbackParser.parse(url) else { return false }
+        let playerName = event.player?.displayName ?? "外部播放器"
+        guard let requestID = event.requestID else {
+            log(.warning, stage: "回调", message: "收到缺少 request-id 的播放回调", detail: url.absoluteString)
+            return true
+        }
+        guard let index = history.firstIndex(where: { $0.requestID == requestID.uuidString }) else {
+            log(.warning, stage: "回调", message: "收到未匹配的播放回调", detail: "\(playerName) · \(requestID.uuidString)")
+            return true
+        }
+        var entry = history[index]
+        switch event.kind {
+        case .success:
+            if let position = event.position {
+                entry.progressSeconds = max(0, position)
+                if let duration = event.duration { entry.durationSeconds = duration }
+                entry.completed = event.finished
+                entry.progressSource = playerName
+                entry.progressUpdatedAt = Date()
+                history[index] = entry
+                try? repository.saveHistory(history)
+                let text = formattedTime(position)
+                var detailParts = ["position=\(Int(position))s", "source=\(playerName)"]
+                if let duration = event.duration { detailParts.append("duration=\(Int(duration))s") }
+                if let finished = event.finished { detailParts.append("status=\(finished ? "finished" : "stopped")") }
+                log(.success, stage: "回调", message: "已记录 \(entry.itemTitle) · \(entry.episodeName) 的播放进度", detail: detailParts.joined(separator: " · "))
+                if event.finished == true {
+                    showBanner("已记录看完：\(entry.episodeName)（\(playerName)）", kind: .success)
+                } else {
+                    showBanner("已记录播放进度 \(text)：\(entry.episodeName)（\(playerName)）", kind: .success)
+                }
+            } else {
+                log(.info, stage: "回调", message: "收到 \(playerName) 的返回回调，但接口没有提供播放位置", detail: "不写入进度 · request-id=\(requestID.uuidString)")
+                showBanner("已从 \(playerName) 返回（未回传播放进度）", kind: .info)
+            }
+        case .error:
+            let message = event.errorMessage ?? "播放器报告播放失败"
+            log(.error, stage: "回调", message: "\(playerName) 报告播放失败", detail: "\(message) · request-id=\(requestID.uuidString)")
+            showBanner("\(playerName) 播放失败：\(message)", kind: .error)
+        case .cancel:
+            log(.info, stage: "回调", message: "\(playerName) 取消了播放", detail: "request-id=\(requestID.uuidString)")
+        }
+        return true
+    }
+
+    private func formattedTime(_ seconds: Double) -> String {
+        let total = Int(max(0, seconds))
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, secs)
+        }
+        return String(format: "%02d:%02d", minutes, secs)
+    }
+
+    func openHistoryEntry(_ entry: PlaybackHistoryEntry) async {
+        if activeLibraryID != entry.libraryID || session?.libraryID != entry.libraryID {
+            await activateLibrary(id: entry.libraryID)
+        }
+        guard let session else { return }
+        if let site = session.sites.first(where: { $0.key == entry.siteKey }) {
+            if session.selectedSiteID != site.id {
+                await chooseSite(site)
+            }
+            let route = MediaRoute(siteKey: site.key, item: MediaItem(id: entry.itemID, title: entry.itemTitle, poster: entry.posterURL))
+            if !path.contains(.detail(route)) {
+                path.append(.detail(route))
+            }
+        } else {
+            showBanner("这个条目所属的站点已不在当前配置里", kind: .error)
+        }
+    }
+
+    // MARK: - Diagnostics helpers
+
+    func clearDiagnostics() {
+        diagnostics.removeAll()
+        try? repository.saveDiagnostics(diagnostics)
+    }
+
+    func diagnosticsText() -> String {
+        let formatter = ISO8601DateFormatter()
+        return diagnostics.reversed().map { event in
+            var line = "[\(formatter.string(from: event.timestamp))] [\(event.level.rawValue.uppercased())] [\(event.stage)] \(event.message)"
+            if let duration = event.durationMs { line += " (\(duration) ms)" }
+            if let detail = event.detail, !detail.isEmpty {
+                line += "\n  " + detail.replacingOccurrences(of: "\n", with: "\n  ")
+            }
+            return line
+        }.joined(separator: "\n")
+    }
+}

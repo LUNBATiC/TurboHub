@@ -14,6 +14,37 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>CFBundleDisplayName</key>
+	<string>TurboHub</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>用于连接你填写的局域网 Open 服务、媒体库或本机源设置中心。</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>infuse</string>
+		<string>open-vidhub</string>
+		<string>vidhub</string>
+		<string>senplayer</string>
+		<string>vlc-x-callback</string>
+		<string>vlc</string>
+	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.organizationName.TurboHub</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>turbohub</string>
+			</array>
+		</dict>
+	</array>
 	<key>UIDeviceFamily</key>
 	<array>
 		<integer>1</integer>
