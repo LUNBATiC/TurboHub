@@ -215,6 +215,86 @@ struct BinaryDownloader: Sendable {
     }
 
     func fetch(url: URL, maxBytes: Int, timeout: TimeInterval = 26, retries: Int = 2) async throws -> Result {
+        if maxBytes >= 512 * 1024 {
+            return try await fetchInChunks(url: url, maxBytes: maxBytes, timeout: timeout, retries: retries)
+        }
+        return try await fetchSingle(url: url, maxBytes: maxBytes, timeout: timeout, retries: retries, rangeHeader: nil)
+    }
+
+    /// Large scripts are downloaded with explicit Range chunks. Some CDNs stream a single large response without a
+    /// Content-Length (chunked transfer), which can stall on tvOS URLSession; Range replies always carry a length,
+    /// resume cleanly and report errors within a bounded timeout.
+    private func fetchInChunks(url: URL, maxBytes: Int, timeout: TimeInterval, retries: Int) async throws -> Result {
+        let started = Date()
+        let chunkSize = 1024 * 1024
+        let chunkTimeout = min(max(timeout, 12), 25)
+        var combined = Data()
+        var start = 0
+        var contentType: String?
+        var finalURL: URL?
+        var sawRangeResponse = false
+
+        while true {
+            let end = start + chunkSize - 1
+            let requestedLength = end - start + 1
+            let result = try await fetchSingle(
+                url: url,
+                maxBytes: maxBytes,
+                timeout: chunkTimeout,
+                retries: retries,
+                rangeHeader: "bytes=\(start)-\(end)"
+            )
+            if result.status == 200 {
+                guard result.data.count <= maxBytes else {
+                    throw SourceFailure(kind: .protocolViolation, title: "文件过大", message: "下载内容超过 \(ByteCountFormatter.string(fromByteCount: Int64(maxBytes), countStyle: .file)) 上限")
+                }
+                return Result(
+                    status: 200,
+                    data: result.data,
+                    elapsedMs: Int(Date().timeIntervalSince(started) * 1000),
+                    contentType: result.contentType,
+                    finalURL: result.finalURL
+                )
+            }
+            if result.status == 416 {
+                break
+            }
+            guard result.status == 206 else {
+                let failure = SourceFailure(
+                    kind: .http,
+                    title: "下载失败",
+                    message: "服务器返回 HTTP \(result.status)",
+                    detail: OpenConfigParser.bodyPreview(result.data),
+                    status: result.status,
+                    retryable: result.status >= 500
+                )
+                throw failure
+            }
+            sawRangeResponse = true
+            contentType = result.contentType ?? contentType
+            finalURL = result.finalURL ?? finalURL
+            if result.data.isEmpty { break }
+            combined.append(result.data)
+            guard combined.count <= maxBytes else {
+                throw SourceFailure(kind: .protocolViolation, title: "文件过大", message: "下载内容超过 \(ByteCountFormatter.string(fromByteCount: Int64(maxBytes), countStyle: .file)) 上限")
+            }
+            if result.data.count < requestedLength { break }
+            start += result.data.count
+        }
+
+        guard sawRangeResponse else {
+            throw SourceFailure(kind: .transport, title: "下载失败", message: "服务器没有返回有效内容", retryable: true)
+        }
+        return Result(
+            status: 200,
+            data: combined,
+            elapsedMs: Int(Date().timeIntervalSince(started) * 1000),
+            contentType: contentType,
+            finalURL: finalURL
+        )
+    }
+
+    private func fetchSingle(url: URL, maxBytes: Int, timeout: TimeInterval, retries: Int, rangeHeader: String?) async throws -> Result {
         var lastFailure: SourceFailure?
         for attempt in 0...retries {
             if Task.isCancelled {
@@ -228,6 +308,10 @@ struct BinaryDownloader: Sendable {
             request.timeoutInterval = timeout
             request.setValue("TurboHub/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
             request.setValue("*/*", forHTTPHeaderField: "Accept")
+            if let rangeHeader {
+                request.setValue(rangeHeader, forHTTPHeaderField: "Range")
+                request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+            }
             let started = Date()
             do {
                 let (data, response) = try await session.data(for: request)
