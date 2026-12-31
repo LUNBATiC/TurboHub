@@ -1306,7 +1306,7 @@ private struct PlaybackSheet: View {
                         Text(player.displayName)
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(Color.thText)
-                        InfoBadge(text: player.badgeText, color: .thGreen)
+                        InfoBadge(text: player.badgeText, color: player.badgeTint)
                     }
                     Text(player.interfaceSummary)
                         .font(.system(size: 11.5))
@@ -1391,7 +1391,7 @@ private struct PlaybackSheet: View {
     }
 
     private var footnote: some View {
-        Text("Infuse 可以一次交接多集并按顺序连播（最多自动准备后续 7 集），自动加载匹配的外挂字幕，退出时回传最后播放的剧集与位置；SenPlayer 已附带标准回调参数，返回 position 时记录，一次只能打开一集。TurboHub 本机代理负责补请求头与转发，两个播放器各自解码 MKV、MP4、ISO 等格式。")
+        Text("Infuse 可以一次交接多集并按顺序连播（最多准备到当前线路末尾，遇到解析失败会停止），自动加载匹配的外挂字幕，退出时回传最后播放的剧集与位置；SenPlayer 已附带标准回调参数，返回 position 时记录，一次只能打开一集。TurboHub 本机代理负责补请求头与转发，两个播放器各自解码 MKV、MP4、ISO 等格式。")
             .font(.system(size: 11.5))
             .foregroundStyle(Color.thTertiary)
             .fixedSize(horizontal: false, vertical: true)
@@ -1545,6 +1545,10 @@ private struct PlaybackSheet: View {
         let effectiveRoute = MediaRoute(siteKey: route.siteKey, item: target.item)
         let start = app.resumePosition(for: effectiveRoute, line: target.line, episode: target.episode)
         let filename = playbackFilename(for: option, episode: target.episode)
+        if player == .rex {
+            await launchRex(option: option, site: site, activeSession: session)
+            return
+        }
         let handoffURL: String
         if resolution?.isWebPage == true {
             handoffURL = option.url
@@ -1594,9 +1598,11 @@ private struct PlaybackSheet: View {
         if player == .infuse, autoPlayNext, orderedVideoEpisodes(for: target.line).count > 1 {
             let ordered = orderedVideoEpisodes(for: target.line)
             if let currentIndex = ordered.firstIndex(where: { $0.episodeID == target.episode.episodeID }) {
-                let following = Array(ordered.dropFirst(currentIndex + 1).prefix(7))
-                if !following.isEmpty {
-                    launchStatus = "正在解析后续 \(following.count) 集…"
+                let remaining = ordered.dropFirst(currentIndex + 1)
+                batches: for startIndex in stride(from: 0, to: remaining.count, by: 4) {
+                    if Task.isCancelled || !autoPlayNext { break }
+                    let following = Array(remaining.dropFirst(startIndex).prefix(4))
+                    launchStatus = "已准备 \(queue.count) / \(remaining.count + 1) 集…"
                     let resolved = await resolveFollowingEpisodes(following, subtitleMap: subtitleMap, site: site, session: session)
                     for (offset, episode) in following.enumerated() {
                         guard offset < resolved.count,
@@ -1604,7 +1610,7 @@ private struct PlaybackSheet: View {
                               !itemResolution.isWebPage,
                               let nextOption = itemResolution.primaryOption else {
                             app.log(.warning, stage: "连播", message: "后续剧集解析失败，连播队列到此为止", detail: "\(episode.name) · 第 \(offset + 1) 个后续剧集")
-                            break
+                            break batches
                         }
                         let nextFilename = playbackFilename(for: nextOption, episode: episode, format: itemResolution.format)
                         do {
@@ -1633,7 +1639,7 @@ private struct PlaybackSheet: View {
                             ))
                         } catch {
                             app.log(.warning, stage: "连播", message: "无法为后续剧集创建本机播放代理，连播队列到此为止", detail: "\(episode.name) · \(error.readableMessage)")
-                            break
+                            break batches
                         }
                     }
                 }
@@ -1645,6 +1651,65 @@ private struct PlaybackSheet: View {
             launchStatus = "正在交给 \(player.displayName)…"
         }
         let outcome = await app.launchPlayer(player: player, queue: queue, route: effectiveRoute, line: target.line)
+        switch outcome {
+        case .success:
+            dismiss()
+        case .failure(let message):
+            alertMessage = message
+        }
+    }
+
+    /// Rex has no public playback URL Scheme, so the task is handed to the TurboHub bridge module inside Rex.
+    /// Only temporary loopback proxy addresses are shared; the cloud-drive headers stay in TurboHub, and the module
+    /// play feature needs TurboHub's local proxy alive while Rex plays, so keep-alive is started for this handoff.
+    @MainActor
+    private func launchRex(option: PlayOption, site: OpenSite, activeSession: ActiveSession) async {
+        guard resolution?.isWebPage != true else {
+            alertMessage = "当前线路返回的是网页而不是媒体直链，Rex 桥接只能播放媒体地址。请换一条线路，或使用「在浏览器打开」。"
+            return
+        }
+        let ordered = orderedVideoEpisodes(for: target.line)
+        let orderIndex = ordered.firstIndex { $0.episodeID == target.episode.episodeID } ?? 0
+        let order = EpisodeOrderResolver.info(for: target.episode.name, index: orderIndex)
+        let proxy: URL
+        do {
+            proxy = try await app.makePlaybackProxyURL(target: option.url, headers: resolution?.headers ?? [:], filename: playbackFilename(for: option, episode: target.episode))
+        } catch { alertMessage = error.readableMessage; return }
+        var episode = RexBridge.Episode(
+            id: UUID().uuidString,
+            name: order.displayLabel,
+            season: order.season,
+            number: order.episode,
+            url: proxy.absoluteString,
+            headers: [:]
+        )
+        let subtitleMap = matchedSubtitles(for: target.line)
+        if let subtitleEpisode = subtitleMap[target.episode.episodeID] {
+            launchStatus = "正在解析外挂字幕…"
+            let subtitleResolution = await resolvePlayWithTimeout(
+                client: activeSession.client,
+                site: site,
+                flag: target.line.flag,
+                episodeID: subtitleEpisode.episodeID
+            )
+            episode.subtitleURL = await registerSubtitleProxy(for: subtitleEpisode, resolution: subtitleResolution, site: site, session: activeSession)
+        }
+        let task = RexBridge.PlaybackTask(
+            title: target.item.title,
+            poster: nil, libraryName: nil, siteName: nil,
+            lineName: target.line.name,
+            synopsis: nil, startPosition: nil,
+            headers: [:],
+            episodes: [episode]
+        )
+        launchStatus = "正在发送给 Rex 桥接模块…"
+        let outcome = await app.launchRex(
+            task: task,
+            route: MediaRoute(siteKey: route.siteKey, item: target.item),
+            line: target.line,
+            episode: target.episode,
+            optionName: displayName(for: option)
+        )
         switch outcome {
         case .success:
             dismiss()

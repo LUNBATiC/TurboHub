@@ -41,6 +41,18 @@ struct SettingsView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 9) {
+                        SectionCaption(title: "影片元数据")
+                        SettingsCard {
+                            SettingsRow(
+                                icon: "text.below.photo.fill",
+                                title: "TMDB 元数据",
+                                subtitle: "中文片名、标题 Logo、背景图与演职员；填写密钥后详情页可手动匹配",
+                                trailingText: TMDBService.hasAPIKey ? "已配置" : "未配置"
+                            ) { app.path.append(.metadata) }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 9) {
                         SectionCaption(title: "网盘账号")
                         SettingsCard {
                             SettingsRow(

@@ -18,6 +18,7 @@ enum AppRoute: Hashable {
     case about
     case history
     case cloudAccounts
+    case metadata
     case detail(MediaRoute)
     case webCenter(URL)
 }
@@ -830,6 +831,61 @@ final class AppModel {
         return .success
     }
 
+    /// Rex receives temporary proxy addresses, never cloud credentials.
+    func launchRex(
+        task: RexBridge.PlaybackTask,
+        route: MediaRoute,
+        line: PlayLine,
+        episode: Episode,
+        optionName: String?
+    ) async -> PlayerLaunchOutcome {
+        guard let session else { return .failure("当前没有已连接的媒体库") }
+        guard let site = session.sites.first(where: { $0.key == route.siteKey }) ?? session.selectedSite else {
+            return .failure("找不到条目所属的站点，请返回后重试")
+        }
+        guard let firstEpisode = task.episodes.first else { return .failure("没有可发送的剧集") }
+        guard ExternalPlayerAdapter.isInstalled(.rex) else {
+            return .failure("未检测到 Rex。请先在 App Store 安装 Rex，再在“外部播放器 → Rex”导入 TurboHub 桥接模块。")
+        }
+        let token = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8))
+        guard let payload = RexBridge.payloadJSON(for: task, token: token),
+              let launchURL = RexBridge.handoffURL(payload: payload, token: token) else {
+            return .failure("播放任务无法编码，未发送给 Rex")
+        }
+        let keepAlive = PlaybackKeepAlive.shared.start(reason: "Rex")
+        let opened = await RexBridge.open(launchURL)
+        guard opened else {
+            if keepAlive { PlaybackKeepAlive.shared.stop() }
+            log(.error, stage: "外部播放", message: "无法唤起 Rex", detail: "请检查模块安装状态")
+            return .failure("无法唤起 Rex。请确认已安装 Rex，并已在“外部播放器 → Rex”导入 TurboHub 桥接模块。")
+        }
+        let entry = upsertHistory(
+            makeHistoryEntry(
+                session: session,
+                site: site,
+                route: route,
+                line: line,
+                episode: episode,
+                mediaURL: firstEpisode.url,
+                optionName: optionName,
+                playerID: ExternalPlayerID.rex.rawValue,
+                playerName: ExternalPlayerID.rex.displayName,
+                requestID: nil
+            )
+        )
+        _ = entry
+        log(.success, stage: "外部播放", message: "已发送到 Rex 桥接模块", detail: [
+            route.item.title,
+            episode.name,
+            line.name,
+            "临时本机代理",
+            "载荷 \(payload.count) 字符",
+            "在 Rex 内打开「最近发送」播放",
+            "仅记录已发送，不写进度"
+        ].joined(separator: " · "))
+        return .success
+    }
+
     private func storePendingPlayback(requestID: UUID, entries: [PendingPlaybackEntry]) {
         let key = requestID.uuidString
         pendingPlayback[key] = entries
@@ -860,6 +916,7 @@ final class AppModel {
         switch player {
         case .infuse: return "无法打开 Infuse。请确认已安装支持 URL Scheme 的 Infuse 8.4.7 或更新版本。"
         case .senplayer: return "无法打开 SenPlayer。请确认已安装最新版 SenPlayer，且版本支持 senplayer://x-callback-url/play。"
+        case .rex: return "无法打开 Rex。请确认已安装 Rex，并已在“外部播放器 → Rex”导入 TurboHub 桥接模块。"
         }
     }
 
@@ -1018,6 +1075,24 @@ final class AppModel {
 
     var cloudRuntimeLibraryName: String? { cloudRuntimeLibrary()?.displayName }
 
+    /// Only bundles that register `/website/api/credentials` can serve the account API. Several community bundles
+    /// show a web config centre without it, so the account page asks a capable source instead of failing with a raw
+    /// 404 from whichever source happens to be active.
+    func cloudCredentialLibrary() -> MediaLibrary? {
+        let capable = cloudRuntimeLibraries.filter { library in
+            guard let bundle = repository.loadBundle(for: library.id),
+                  let script = String(data: bundle.scriptData, encoding: .utf8) else { return false }
+            return script.contains("/website/api/credentials")
+        }
+        if let session, session.library.kind == .catPaw, capable.contains(where: { $0.id == session.libraryID }) {
+            return session.library
+        }
+        if let activeLibrary, activeLibrary.kind == .catPaw, capable.contains(where: { $0.id == activeLibrary.id }) {
+            return activeLibrary
+        }
+        return capable.first
+    }
+
     func syncSharedCredentialsFromActiveProfile() {
         if let session, session.library.kind == .catPaw {
             syncSharedCredentials(from: session.libraryID)
@@ -1052,8 +1127,14 @@ final class AppModel {
     }
 
     private func cloudWebRequest(method: String, path: String, body: JSONValue? = nil, timeout: TimeInterval = 25, syncAfter: Bool = false) async throws -> JSONValue {
-        guard let library = cloudRuntimeLibrary() else {
-            throw SourceFailure(kind: .notConfigured, title: "还没有猫源订阅", message: "先添加一个猫源订阅；网盘账号中心会借用它的运行环境登录，并自动同步到之后添加的每个猫源。")
+        // Prefer a source whose script declares the account route; otherwise still try the running source once so an
+        // obfuscated bundle that does implement it is not wrongly reported as unsupported.
+        guard let library = cloudCredentialLibrary() ?? cloudRuntimeLibrary() else {
+            throw SourceFailure(
+                kind: .notConfigured,
+                title: "还没有猫源订阅",
+                message: "先添加一个猫源订阅；网盘账号中心会借用它的运行环境登录，并自动同步到之后添加的每个猫源。"
+            )
         }
         if let current = session?.library, current.kind == .catPaw, current.id != library.id {
             syncSharedCredentials(from: current.id)

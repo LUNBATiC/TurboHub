@@ -5,6 +5,7 @@ import SwiftUI
 enum ExternalPlayerID: String, CaseIterable, Identifiable, Codable {
     case infuse
     case senplayer
+    case rex
 
     var id: String { rawValue }
 
@@ -12,6 +13,7 @@ enum ExternalPlayerID: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .infuse: return "Infuse"
         case .senplayer: return "SenPlayer"
+        case .rex: return "Rex"
         }
     }
 
@@ -19,6 +21,7 @@ enum ExternalPlayerID: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .infuse: return "play.tv.fill"
         case .senplayer: return "play.square.stack.fill"
+        case .rex: return "sparkles.tv.fill"
         }
     }
 
@@ -27,6 +30,7 @@ enum ExternalPlayerID: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .infuse: return "infuse"
         case .senplayer: return "senplayer"
+        case .rex: return "rex"
         }
     }
 
@@ -34,19 +38,29 @@ enum ExternalPlayerID: String, CaseIterable, Identifiable, Codable {
     var supportsProgressCallback: Bool {
         switch self {
         case .infuse: return true
-        case .senplayer: return false
+        case .senplayer, .rex: return false
         }
     }
 
     var supportsAnyCallback: Bool {
         switch self {
         case .infuse: return true
-        case .senplayer: return false
+        case .senplayer, .rex: return false
         }
     }
 
     var badgeText: String {
-        "可交接"
+        switch self {
+        case .infuse, .senplayer: return "可交接"
+        case .rex: return "桥接模块"
+        }
+    }
+
+    var badgeTint: Color {
+        switch self {
+        case .infuse, .senplayer: return .thGreen
+        case .rex: return .thAccent
+        }
     }
 
     var interfaceSummary: String {
@@ -55,6 +69,8 @@ enum ExternalPlayerID: String, CaseIterable, Identifiable, Codable {
             return "支持 MKV / MP4 / ISO；退出播放时回传进度，可自动续播"
         case .senplayer:
             return "支持 MKV / MP4 / ISO；附带回调参数，返回进度时自动记录"
+        case .rex:
+            return "经 TurboHub 桥接模块接收任务；在 Rex 内打开「最近发送」播放"
         }
     }
 
@@ -64,6 +80,8 @@ enum ExternalPlayerID: String, CaseIterable, Identifiable, Codable {
             return "Firecore 自研播放引擎：原生支持 MKV、MP4、MOV、ISO 蓝光原盘、HDR / Dolby Vision 与常见音轨；通过 URL Scheme 读取 HTTP 地址时不会附带第三方 App 的自定义请求头。"
         case .senplayer:
             return "以苹果原生播放与渲染链路为核心，并扩展 MKV、ISO 蓝光原盘等容器支持，支持 4K / 8K、HDR / Dolby Vision 与全景声；公开的 URL Scheme 只接收一个媒体地址。"
+        case .rex:
+            return "Rex 自带播放内核，并对外开放 JavaScript 模块系统（0.1.0 起支持 rex:// 与 rexnow:// 回调）。TurboHub 不注入任何代码到播放链路，只把影片、剧集编号与已解析的播放地址交给桥接模块，由 Rex 自己的播放器读取。"
         }
     }
 
@@ -73,6 +91,8 @@ enum ExternalPlayerID: String, CaseIterable, Identifiable, Codable {
             return "依据 Firecore 官方《API for Third-Party Apps & Services》（Infuse 8.4.7+）。"
         case .senplayer:
             return "未查到 SenPlayer 官方进度回调文档；TurboHub 已附带标准 x-callback-url 参数，若播放器返回 position 就自动记录，否则只记录打开过的条目。"
+        case .rex:
+            return "依据 Rex 官方模块开发指南的 0.1.0 章节（module-callback 与模块存储），以及社区模块目录使用的 rex://widget?url= 导入方式。Rex 没有公开的播放 URL Scheme，也没有进度回调文档，因此 TurboHub 只记录“已发送”，不写任何进度。"
         }
     }
 }
@@ -100,8 +120,15 @@ struct PlayerLaunchRequest {
 enum ExternalPlayerAdapter {
 
     static func isInstalled(_ player: ExternalPlayerID) -> Bool {
-        guard let url = URL(string: "\(player.probeScheme)://") else { return false }
-        return UIApplication.shared.canOpenURL(url)
+        // Rex registers `rex://` as its main scheme and `rexnow://` as the collision-safe alias; either one means
+        // the app is on this device.
+        let schemes = player == .rex ? ["rex", "rexnow"] : [player.probeScheme]
+        for scheme in schemes {
+            if let url = URL(string: "\(scheme)://"), UIApplication.shared.canOpenURL(url) {
+                return true
+            }
+        }
+        return false
     }
 
     static func callbackURLs(requestID: UUID, player: ExternalPlayerID) -> PlayerCallbackURLs {
@@ -155,6 +182,10 @@ enum ExternalPlayerAdapter {
             items.append(URLQueryItem(name: "x-success", value: request.callbackBase.success.absoluteString))
             items.append(URLQueryItem(name: "x-error", value: request.callbackBase.error.absoluteString))
             items.append(URLQueryItem(name: "x-cancel", value: request.callbackBase.cancel.absoluteString))
+
+        case .rex:
+            // Rex has no public playback route; AppModel.launchRex builds the module callback URL instead.
+            return nil
 
         }
 

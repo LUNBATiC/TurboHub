@@ -59,6 +59,8 @@ struct RouteDestination: View {
             HistoryView()
         case .cloudAccounts:
             CloudAccountsView()
+        case .metadata:
+            MetadataSettingsView()
         case .detail(let mediaRoute):
             DetailView(route: mediaRoute)
         case .webCenter(let url):

@@ -19,7 +19,7 @@ struct ExternalPlayersView: View {
                     }
                     .padding(.top, 4)
 
-                    ScreenTitle(title: "外部播放器", subtitle: "只保留 Infuse 与 SenPlayer；由 TurboHub 本机代理补上请求头并转发")
+                    ScreenTitle(title: "外部播放器", subtitle: "Infuse、SenPlayer 与实验性 Rex 桥接")
 
                     introCard
 
@@ -81,7 +81,7 @@ struct ExternalPlayersView: View {
                         Text(player.displayName)
                             .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(Color.thText)
-                        InfoBadge(text: player.badgeText, color: player.supportsProgressCallback ? .thGreen : .thSecondary)
+                        InfoBadge(text: player.badgeText, color: player.badgeTint)
                     }
                     Text(installed ? "本机已安装（可被 canOpenURL 检测）" : "本机未检测到；仍可安装后使用")
                         .font(.system(size: 12, weight: .medium))
@@ -114,6 +114,98 @@ struct ExternalPlayersView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            if player == .rex {
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("桥接模块")
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(Color.thText)
+                    Text("Rex 没有公开的播放 Scheme，所以播放任务由 Rex 内的这个模块接收。模块只读取 TurboHub 发来的影片、剧集编号与临时本机地址，不读写你的网盘凭据。")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.thSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Button {
+                            Task {
+                                if let url = RexBridge.installURL(), await RexBridge.open(url) {
+                                    app.showBanner("已请求 Rex 安装桥接模块", kind: .info)
+                                } else {
+                                    app.showBanner("无法唤起 Rex，可改用下面的导出文件方式", kind: .error)
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "arrow.down.app.fill")
+                                    .font(.system(size: 12, weight: .bold))
+                                Text("安装到 Rex")
+                                    .font(.system(size: 13, weight: .bold))
+                            }
+                            .foregroundStyle(Color(hex: 0x1D1408))
+                            .padding(.horizontal, 13)
+                            .frame(height: 36)
+                            .background(Color.thAccent, in: Capsule(style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            UIPasteboard.general.string = RexBridge.moduleScriptURL
+                            app.showBanner("模块地址已复制，可在 Rex 中从链接导入", kind: .success)
+                        } label: {
+                            Text("复制模块地址")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(Color.thText)
+                                .padding(.horizontal, 12)
+                                .frame(height: 36)
+                                .glassPill(selected: false)
+                        }
+                        .buttonStyle(.plain)
+                        Spacer(minLength: 0)
+                    }
+                    HStack(spacing: 8) {
+                        if let file = Bundle.main.url(forResource: "TurboHubBridge", withExtension: "js") {
+                            ShareLink(item: file) {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .font(.system(size: 12, weight: .semibold))
+                                    Text("导出模块文件")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                }
+                                .foregroundStyle(Color.thText)
+                                .padding(.horizontal, 12)
+                                .frame(height: 36)
+                                .glassPill(selected: false)
+                            }
+                        }
+                        Button {
+                            Task {
+                                if let url = RexBridge.pingURL() {
+                                    if await RexBridge.open(url) {
+                                        app.showBanner("已请求 Rex 测试桥接，请查看 Rex 内的提示", kind: .info)
+                                    } else {
+                                        app.showBanner("无法唤起 Rex", kind: .error)
+                                    }
+                                }
+                            }
+                        } label: {
+                            Text("测试连接")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(Color.thText)
+                                .padding(.horizontal, 12)
+                                .frame(height: 36)
+                                .glassPill(selected: false)
+                        }
+                        .buttonStyle(.plain)
+                        Spacer(minLength: 0)
+                    }
+                    Text("播放时打开 Rex → TurboHub 桥接 → 「最近发送」，点开条目即用 Rex 自己的播放器播放。首次使用若 Rex 没有反应，用“导出模块文件”在 Rex 里手动导入一次。")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Color.thTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+
             Text(player.docsNote)
                 .font(.system(size: 11.5))
                 .foregroundStyle(Color.thTertiary)
@@ -127,6 +219,8 @@ struct ExternalPlayersView: View {
         switch player {
         case .infuse:
             return "进度回调：支持。x-success 返回 lastPlayedUrl 与 position（秒），TurboHub 据此写入续播位置；不返回状态或时长。支持传入 filename 与起播 position，但 URL Scheme 不支持自定义请求头，因此由 TurboHub 本机代理补上。"
+        case .rex:
+            return "实验功能 · 需要 Rex 模块引擎 0.1.0。导入后测试，在 Rex 查看来自 turbohub 的提示；发送后打开「最近发送」。本机代理中断或过期时请重新发送。"
         case .senplayer:
             return "进度回调：未查到官方公开字段；TurboHub 已附带标准 x-callback-url 参数，若播放器返回 position 会自动写入，否则只记录打开过的条目。"
         }

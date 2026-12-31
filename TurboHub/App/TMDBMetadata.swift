@@ -123,10 +123,15 @@ enum TMDBService {
         return URLSession(configuration: config)
     }()
 
-    static var hasAPIKey: Bool {
-        guard let key = ApiKeyManager.shared.get(key: "TMDB_API_KEY") else { return false }
-        return !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    /// A key typed in Settings wins; a bundled key from `ENCRYPTED_KEYS.plist` is the fallback.
+    static var apiKey: String? {
+        if let stored = TMDBKeyStore.apiKey { return stored }
+        guard let bundled = ApiKeyManager.shared.get(key: "TMDB_API_KEY")?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !bundled.isEmpty else { return nil }
+        return bundled
     }
+
+    static var hasAPIKey: Bool { apiKey != nil }
 
     static func cleanTitle(_ raw: String) -> String {
         var text = raw
@@ -286,9 +291,7 @@ enum TMDBService {
     }
 
     private static func request(path: String, queryItems: [URLQueryItem]) async -> JSONValue? {
-        guard let key = ApiKeyManager.shared.get(key: "TMDB_API_KEY")?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty else {
-            return nil
-        }
+        guard let key = apiKey else { return nil }
         var components = URLComponents(string: "https://api.themoviedb.org/3" + path)
         var items = queryItems
         items.append(URLQueryItem(name: "api_key", value: key))
@@ -356,7 +359,7 @@ struct TMDBPickerSheet: View {
                         Text("需要 TMDB API Key")
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(Color.thText)
-                        Text("在 FreeMilk 里打开 TurboHub 时出现的 TMDB API Key 卡片中填写密钥；可到 https://www.themoviedb.org/settings/api 免费创建。保存后重新打开本页即可搜索并手动选择正确影片。")
+                        Text("在 TurboHub 的“设置 → 影片元数据”里填写 TMDB API Key；可到 https://www.themoviedb.org/settings/api 免费创建。保存后回到本页即可搜索并手动选择正确影片。")
                             .font(.system(size: 12.5))
                             .foregroundStyle(Color.thSecondary)
                             .fixedSize(horizontal: false, vertical: true)

@@ -29,6 +29,8 @@
 	<array>
 		<string>infuse</string>
 		<string>senplayer</string>
+		<string>rex</string>
+		<string>rexnow</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

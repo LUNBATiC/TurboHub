@@ -97,12 +97,21 @@ enum CloudProviderKind: String, CaseIterable, Identifiable {
 
 // MARK: - Cloud accounts view
 
+/// A source that does not implement an account endpoint answers 404, which is a missing feature rather than a fault.
+func cloudFriendlyMessage(_ error: Error) -> String {
+    if let failure = error as? SourceFailure, failure.kind == .unsupported || failure.status == 404 {
+        return "这个猫源没有提供该网盘的账号接口，请在源设置中心登录，或换一个支持账号接口的猫源。"
+    }
+    return error.readableMessage
+}
+
 struct CloudAccountsView: View {
     @Environment(AppModel.self) private var app
 
     @State private var credentials: JSONValue?
     @State private var isLoading = true
     @State private var errorMessage: String?
+    @State private var unsupportedMessage: String?
     @State private var busyProvider: CloudProviderKind?
     @State private var clearingProvider: CloudProviderKind?
     @State private var loginTask: CloudLoginTask?
@@ -112,6 +121,7 @@ struct CloudAccountsView: View {
     @State private var alertMessage: String?
 
     private var runtimeLibrary: MediaLibrary? { app.cloudRuntimeLibrary() }
+    private var credentialLibrary: MediaLibrary? { app.cloudCredentialLibrary() }
     private var configuredCount: Int {
         guard let credentials else { return 0 }
         return CloudProviderKind.allCases.filter { $0.isConfigured(in: credentials) }.count
@@ -152,6 +162,8 @@ struct CloudAccountsView: View {
                             secondaryTitle: "返回",
                             secondaryAction: { app.path.removeLast() }
                         )
+                    } else if let unsupportedMessage, credentials == nil {
+                        unsupportedCard(message: unsupportedMessage)
                     } else if let credentials {
                         ForEach(CloudProviderKind.allCases) { provider in
                             providerCard(provider, data: credentials)
@@ -207,10 +219,14 @@ struct CloudAccountsView: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(Color.thSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if let runtimeLibrary {
-                    Text("登录环境：\(runtimeLibrary.displayName)")
+                if let credentialLibrary {
+                    Text("登录环境：\(credentialLibrary.displayName)")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(Color.thAccent)
+                } else if let runtimeLibrary {
+                    Text("登录环境：\(runtimeLibrary.displayName)（未提供账号接口）")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Color.thTertiary)
                 }
                 if credentials != nil {
                     Text("主要网盘已登录 \(configuredCount) / \(CloudProviderKind.allCases.count)")
@@ -392,24 +408,92 @@ struct CloudAccountsView: View {
         .glassCard(radius: 21)
     }
 
+    /// A source that only ships a web config centre has no `/website/api/credentials`, so the account API legitimately
+    /// answers 404. Say so plainly and point at the source's own web centre instead of showing a raw route error.
+    private func unsupportedCard(message: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 9) {
+                Image(systemName: "info.circle.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.thAccent)
+                Text("这个猫源没有提供账号接口")
+                    .font(.system(size: 16.5, weight: .bold))
+                    .foregroundStyle(Color.thText)
+            }
+            Text(message)
+                .font(.system(size: 13))
+                .foregroundStyle(Color.thSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("可以在源设置中心用它自己的网页登录；登录后 TurboHub 会在下次连接时同步这份凭据。也可以切换到支持账号接口的猫源，让这里统一管理所有网盘。")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Color.thSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 9) {
+                if let websiteURL {
+                    Button {
+                        app.path.append(.webCenter(websiteURL))
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "safari")
+                                .font(.system(size: 12.5, weight: .semibold))
+                            Text("打开源设置中心")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .foregroundStyle(Color.thAccent)
+                        .padding(.horizontal, 13)
+                        .frame(height: 38)
+                        .glassPill(selected: true)
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button {
+                    app.path.append(.libraries)
+                } label: {
+                    Text("切换猫源")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.thText)
+                        .padding(.horizontal, 13)
+                        .frame(height: 38)
+                        .glassPill(selected: false)
+                }
+                .buttonStyle(.plain)
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(radius: 22)
+    }
+
     @MainActor
     private func reload() async {
         guard runtimeLibrary != nil else {
             isLoading = false
             credentials = nil
+            unsupportedMessage = nil
             websiteURL = nil
             return
         }
         if credentials == nil { isLoading = true }
         errorMessage = nil
+        unsupportedMessage = nil
         do {
             credentials = try await app.fetchCloudCredentials()
             websiteURL = await app.cloudRuntimeWebsiteURL()
         } catch {
-            errorMessage = error.readableMessage
+            // The failed call already booted the source runtime, so its config centre can be offered as the fallback.
+            websiteURL = await app.cloudRuntimeWebsiteURL()
+            if let failure = error as? SourceFailure, failure.kind == .unsupported || failure.status == 404 {
+                unsupportedMessage = failure.message
+            } else {
+                errorMessage = error.readableMessage
+            }
         }
         isLoading = false
     }
+
+    /// Endpoints a source does not implement answer 404; that is a missing feature, not a broken login.
+    private func friendly(_ error: Error) -> String { cloudFriendlyMessage(error) }
 
     @MainActor
     private func startLogin(_ provider: CloudProviderKind) async {
@@ -421,7 +505,7 @@ struct CloudAccountsView: View {
             loginTitle = provider.title
             loginTask = task
         } catch {
-            alertMessage = error.readableMessage
+            alertMessage = friendly(error)
         }
     }
 
@@ -439,7 +523,7 @@ struct CloudAccountsView: View {
             }
         }
         if let firstError {
-            alertMessage = firstError.readableMessage
+            alertMessage = friendly(firstError)
         } else {
             app.showBanner("已退出\(provider.title)，并同步到所有猫源", kind: .info)
         }
@@ -814,7 +898,7 @@ private struct CloudManualLoginSheet: View {
             app.showBanner("\(provider.title)登录信息已保存，并同步到所有猫源", kind: .success)
             dismiss()
         } catch {
-            errorMessage = error.readableMessage
+            errorMessage = cloudFriendlyMessage(error)
         }
     }
 }
