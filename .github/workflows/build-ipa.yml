@@ -159,72 +159,73 @@ jobs:
               exit 0
             fi
           fi
-          cp "build/${IPA_NAME}" "${IPA_NAME}"
-          rm -f TurboHub-unsigned.ipa
-          find . -maxdepth 1 -type f -name 'TurboHub-*-unsigned.ipa' ! -name "$IPA_NAME" -delete
-          APP_VERSION="${APP_VERSION}" BUILD_NUMBER="${BUILD_NUMBER}" IPA_NAME="${IPA_NAME}" python3 - <<'PY'
-          import hashlib
-          import os
-          import pathlib
-          import re
-          ipa_name = os.environ['IPA_NAME']
-          version = os.environ['APP_VERSION']
-          build = os.environ['BUILD_NUMBER']
-          ipa = pathlib.Path(ipa_name)
-          size_mb = ipa.stat().st_size / (1024 * 1024)
-          digest = hashlib.sha256(ipa.read_bytes()).hexdigest()
-          url = f'https://github.com/LUNBATiC/TurboHub/raw/main/{ipa_name}'
-          readme = pathlib.Path('README.md')
-          text = readme.read_text()
-          text, n_top = re.subn(
-              r'(- \*\*iPhone / iPad（iOS 26\+）\*\*：\*\*\[下载最新 IPA（)v[^ ·]+ · 构建 [0-9]+(）\]\()([^)]+)(\)\*\*)',
-              rf'\g<1>v{version} · 构建 {build}\g<2>{url}\g<4>',
-              text,
-              count=1,
-          )
-          text, n_detail = re.subn(
-              r'\*\*\[下载 TurboHub[^\]]*\]\([^)]+\)\*\*（[0-9.]+ MB）',
-              f'**[下载 {ipa_name}]({url})**（{size_mb:.1f} MB）',
-              text,
-              count=1,
-          )
-          text, n_ver = re.subn(
-              r'- iOS 版本：v[^\n]+',
-              f'- iOS 版本：v{version}（构建 {build}）',
-              text,
-              count=1,
-          )
-          text, n_hash = re.subn(
-              r'- SHA-256：`[0-9a-f]{64}`',
-              f'- SHA-256：`{digest}`',
-              text,
-              count=1,
-          )
-          assert (n_top, n_detail, n_ver, n_hash) == (1, 1, 1, 1), (n_top, n_detail, n_ver, n_hash)
-          readme.write_text(text)
-          PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A -- README.md "${IPA_NAME}"
-          for f in $(git ls-files 'TurboHub-*-unsigned.ipa' 'TurboHub-unsigned.ipa'); do
-            if [ "$f" != "${IPA_NAME}" ]; then
-              git rm --cached -- "$f" >/dev/null
-            fi
-          done
-          if git diff --cached --quiet; then
-            echo "IPA is already up to date"
-          else
-            git commit -m "Update unsigned IPA build"
-            PUSHED=0
-            for attempt in 1 2 3 4 5; do
-              if git push origin HEAD:main; then
-                PUSHED=1
-                break
+          PUSHED=0
+          for attempt in 1 2 3 4 5; do
+            echo "publish attempt $attempt"
+            git fetch origin main
+            git reset --hard origin/main
+            cp "build/${IPA_NAME}" "${IPA_NAME}"
+            rm -f TurboHub-unsigned.ipa
+            find . -maxdepth 1 -type f -name 'TurboHub-*-unsigned.ipa' ! -name "$IPA_NAME" -delete
+            APP_VERSION="${APP_VERSION}" BUILD_NUMBER="${BUILD_NUMBER}" IPA_NAME="${IPA_NAME}" python3 - <<'PY'
+            import hashlib
+            import os
+            import pathlib
+            import re
+            ipa_name = os.environ['IPA_NAME']
+            version = os.environ['APP_VERSION']
+            build = os.environ['BUILD_NUMBER']
+            ipa = pathlib.Path(ipa_name)
+            size_mb = ipa.stat().st_size / (1024 * 1024)
+            digest = hashlib.sha256(ipa.read_bytes()).hexdigest()
+            url = f'https://github.com/LUNBATiC/TurboHub/raw/main/{ipa_name}'
+            readme = pathlib.Path('README.md')
+            text = readme.read_text()
+            text, n_top = re.subn(
+                r'(- \*\*iPhone / iPad（iOS 26\+）\*\*：\*\*\[下载最新 IPA（)v[^ ·]+ · 构建 [0-9]+(）\]\()([^)]+)(\)\*\*)',
+                rf'\g<1>v{version} · 构建 {build}\g<2>{url}\g<4>',
+                text,
+                count=1,
+            )
+            text, n_detail = re.subn(
+                r'\*\*\[下载 TurboHub[^\]]*\]\([^)]+\)\*\*（[0-9.]+ MB）',
+                f'**[下载 {ipa_name}]({url})**（{size_mb:.1f} MB）',
+                text,
+                count=1,
+            )
+            text, n_ver = re.subn(
+                r'- iOS 版本：v[^\n]+',
+                f'- iOS 版本：v{version}（构建 {build}）',
+                text,
+                count=1,
+            )
+            text, n_hash = re.subn(
+                r'- SHA-256：`[0-9a-f]{64}`',
+                f'- SHA-256：`{digest}`',
+                text,
+                count=1,
+            )
+            assert (n_top, n_detail, n_ver, n_hash) == (1, 1, 1, 1), (n_top, n_detail, n_ver, n_hash)
+            readme.write_text(text)
+            PY
+            git add -A -- README.md "${IPA_NAME}"
+            for f in $(git ls-files 'TurboHub-*-unsigned.ipa' 'TurboHub-unsigned.ipa'); do
+              if [ "$f" != "${IPA_NAME}" ]; then
+                git rm --cached -- "$f" >/dev/null
               fi
-              echo "push attempt $attempt failed; rebasing on origin/main"
-              git fetch origin main
-              git rebase origin/main
-              sleep 2
             done
-            test "$PUSHED" = "1"
-          fi
+            if git diff --cached --quiet; then
+              echo "IPA is already up to date"
+              PUSHED=1
+              break
+            fi
+            git commit -m "Update unsigned IPA build"
+            if git push origin HEAD:main; then
+              PUSHED=1
+              break
+            fi
+            sleep 2
+          done
+          test "$PUSHED" = "1"
