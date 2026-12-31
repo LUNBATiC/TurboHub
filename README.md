@@ -1,5 +1,12 @@
 # TurboHub
 
+## 直接下载
+
+- **iPhone / iPad（iOS 26+）**：**[下载 TurboHub-unsigned.ipa](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHub-unsigned.ipa)**
+- **Apple TV（tvOS 26+）**：**[下载 TurboHubTV-unsigned.ipa](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHubTV-unsigned.ipa)**
+
+> 两个未签名安装包都在仓库根目录。详细说明、文件大小与 SHA-256 见下方“下载安装包”。
+
 原生 iOS / tvOS（SwiftUI）猫源与 Open 服务媒体中枢：校验并运行你信任的猫源脚本，浏览站点分类、搜索、查看详情与选集，再交给外部播放器。**不内置播放内核，不提供任何片源。**
 
 界面为中文，深色模糊背景 + 圆角分组 + 琥珀强调色，交互与板块参考 Momo 的整体布局。Apple TV 版本额外提供**手机扫码配对**：添加来源、确认脚本指纹、登录网盘与填写 TMDB Key 都在手机上完成。
