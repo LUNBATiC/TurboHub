@@ -7,6 +7,7 @@ on:
       - "IMG_*.png"
       - "*.md"
       - "TurboHub-unsigned.ipa"
+      - "TurboHubTV-unsigned.ipa"
       - "TurboHubTV/**"
       - ".github/workflows/build-tvos.yml"
   workflow_dispatch:

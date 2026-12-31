@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-tvos:
@@ -79,7 +79,7 @@ jobs:
           xcodebuild \
             -project TurboHubTV/TurboHubTV.xcodeproj \
             -scheme TurboHubTV \
-            -configuration Debug \
+            -configuration Release \
             -sdk appletvos \
             -derivedDataPath build/TVDerivedData \
             CODE_SIGNING_ALLOWED=NO \
@@ -95,19 +95,89 @@ jobs:
             exit "$STATUS"
           fi
 
-      - name: Package tvOS app
+      - name: Package tvOS IPA
         run: |
           set -e
-          APP="build/TVDerivedData/Build/Products/Debug-appletvos/TurboHub.app"
+          APP="build/TVDerivedData/Build/Products/Release-appletvos/TurboHub.app"
           test -d "$APP"
           test -f "$APP/node_main.mjs"
           test -f "$APP/CompanionPage.html"
-          ditto -c -k --sequesterRsrc --keepParent "$APP" build/TurboHubTV-unsigned.app.zip
-          ls -lh build/TurboHubTV-unsigned.app.zip
+          test -f "$APP/Frameworks/NodeMobile.framework/NodeMobile"
+          rm -rf build/tvos-ipa
+          mkdir -p build/tvos-ipa/Payload
+          cp -R "$APP" build/tvos-ipa/Payload/
+          cd build/tvos-ipa
+          zip -qry ../TurboHubTV-unsigned.ipa Payload
+          cd ../..
+          ls -lh build/TurboHubTV-unsigned.ipa
 
-      - name: Upload tvOS artifact
+      - name: Upload tvOS IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TurboHubTV-unsigned-app
-          path: build/TurboHubTV-unsigned.app.zip
+          name: TurboHubTV-unsigned-ipa
+          path: build/TurboHubTV-unsigned.ipa
           if-no-files-found: error
+
+      - name: Publish unsigned tvOS IPA to repository root
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -e
+          git fetch origin main
+          REMOTE_MAIN=$(git rev-parse origin/main)
+          if [ "$REMOTE_MAIN" != "$GITHUB_SHA" ]; then
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" "$REMOTE_MAIN"; then
+              echo "main diverged from $GITHUB_SHA; a newer workflow run will publish the tvOS IPA"
+              exit 0
+            fi
+            CHANGED=$(git diff --name-only "$GITHUB_SHA" "$REMOTE_MAIN" | grep -vE '^(README\.md|TurboHub-unsigned\.ipa|TurboHubTV-unsigned\.ipa)$' || true)
+            if [ -n "$CHANGED" ]; then
+              echo "main has new source changes; a newer workflow run will publish the tvOS IPA"
+              echo "$CHANGED"
+              exit 0
+            fi
+          fi
+          cp build/TurboHubTV-unsigned.ipa TurboHubTV-unsigned.ipa
+          python3 - <<'PY'
+          import hashlib
+          import pathlib
+          import re
+          ipa = pathlib.Path('TurboHubTV-unsigned.ipa')
+          size_mb = ipa.stat().st_size / (1024 * 1024)
+          digest = hashlib.sha256(ipa.read_bytes()).hexdigest()
+          readme = pathlib.Path('README.md')
+          text = readme.read_text()
+          text, n1 = re.subn(
+              r'(\*\*\[下载 TurboHubTV-unsigned\.ipa\]\([^)]+\)\*\*（)[0-9.]+ MB(）)',
+              rf'\g<1>{size_mb:.1f} MB\g<2>',
+              text,
+              count=1,
+          )
+          text, n2 = re.subn(
+              r'(- \*\*tvOS SHA-256\*\*：`)[0-9a-fA-F]{64}(`)',
+              rf'\g<1>{digest}\g<2>',
+              text,
+              count=1,
+          )
+          assert n1 == 1 and n2 == 1, (n1, n2)
+          readme.write_text(text)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add TurboHubTV-unsigned.ipa README.md
+          if git diff --cached --quiet; then
+            echo "tvOS IPA is already up to date"
+          else
+            git commit -m "Update unsigned tvOS IPA build"
+            PUSHED=0
+            for attempt in 1 2 3 4 5; do
+              if git push origin HEAD:main; then
+                PUSHED=1
+                break
+              fi
+              echo "push attempt $attempt failed; rebasing on origin/main"
+              git fetch origin main
+              git rebase origin/main
+              sleep 2
+            done
+            test "$PUSHED" = "1"
+          fi
