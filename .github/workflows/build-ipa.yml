@@ -6,8 +6,7 @@ on:
     paths-ignore:
       - "IMG_*.png"
       - "*.md"
-      - "TurboHub-unsigned.ipa"
-      - "TurboHubTV-unsigned.ipa"
+      - "TurboHub*-unsigned.ipa"
       - "TurboHubTV/**"
       - ".github/workflows/build-tvos.yml"
   workflow_dispatch:
@@ -18,9 +17,16 @@ permissions:
 jobs:
   build-ipa:
     runs-on: macos-15
+    env:
+      APP_VERSION: "1.0.0"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Set build version
+        run: |
+          echo "BUILD_NUMBER=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          echo "IPA_NAME=TurboHub-${APP_VERSION}-build${GITHUB_RUN_NUMBER}-unsigned.ipa" >> "$GITHUB_ENV"
 
       - name: Select newest available Xcode
         run: |
@@ -66,6 +72,8 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION="${APP_VERSION}" \
+            CURRENT_PROJECT_VERSION="${BUILD_NUMBER}" \
             build
 
       - name: Package IPA
@@ -79,15 +87,15 @@ jobs:
           mkdir -p build/ipa/Payload
           cp -R "$APP" build/ipa/Payload/
           cd build/ipa
-          zip -qry ../TurboHub-unsigned.ipa Payload
+          zip -qry "../${IPA_NAME}" Payload
           cd ../..
-          ls -lh build/TurboHub-unsigned.ipa
+          ls -lh "build/${IPA_NAME}"
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TurboHub-unsigned-ipa
-          path: build/TurboHub-unsigned.ipa
+          name: TurboHub-${{ env.APP_VERSION }}-build${{ github.run_number }}-unsigned-ipa
+          path: build/TurboHub-*-unsigned.ipa
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -96,62 +104,127 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          REMOTE_MAIN=$(git ls-remote origin refs/heads/main | awk '{print $1}')
+          git fetch origin main
+          REMOTE_MAIN=$(git rev-parse origin/main)
           if [ "$REMOTE_MAIN" != "$GITHUB_SHA" ]; then
-            echo "main has advanced to $REMOTE_MAIN; a newer workflow run will publish the release"
-            exit 0
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" "$REMOTE_MAIN"; then
+              echo "main diverged from $GITHUB_SHA; a newer workflow run will publish the release"
+              exit 0
+            fi
+            CHANGED=$(git diff --name-only "$GITHUB_SHA" "$REMOTE_MAIN" | grep -vE '^(README\.md|TurboHub[^/]*-unsigned\.ipa)$' || true)
+            if [ -n "$CHANGED" ]; then
+              echo "main has new source changes; a newer workflow run will publish the release"
+              echo "$CHANGED"
+              exit 0
+            fi
           fi
-          TAG="v0.1.0"
+          TAG="v${APP_VERSION}"
           STAMP=$(TZ=Asia/Shanghai date "+%Y-%m-%d %H:%M")
           SHORT=$(git rev-parse --short "$GITHUB_SHA")
-          DIGEST=$(shasum -a 256 build/TurboHub-unsigned.ipa | awk '{print $1}')
-          SIZE=$(du -h build/TurboHub-unsigned.ipa | awk '{print $1}')
+          DIGEST=$(shasum -a 256 "build/${IPA_NAME}" | awk '{print $1}')
+          SIZE=$(du -h "build/${IPA_NAME}" | awk '{print $1}')
           NOTES=$(cat <<EOF
           本次构建：${STAMP}（北京时间）· 提交 ${SHORT}
+          版本：v${APP_VERSION} · 构建 ${BUILD_NUMBER}
+          文件：${IPA_NAME}
           文件大小：${SIZE}
           SHA-256：${DIGEST}
 
           TurboHub 的未签名开发安装包。需要使用自签工具（如 AltStore、Sideloadly、ESign、TrollStore 等）签名后安装；要求 iOS 26.0 或更高版本。应用不提供片源、不内置播放内核，猫源脚本只会在你确认指纹后于本机 Node 运行时中执行。
           EOF
           )
-          # Recreate the rolling release on every build: GitHub shows the release's creation time, so only a fresh
-          # release makes the mobile app display the real build time. The tag follows the commit shipped in the IPA.
+          # Recreate the rolling release on every build so its creation time stays current.
           gh release delete "$TAG" --yes --cleanup-tag >/dev/null 2>&1 || true
           gh release create "$TAG" \
             --target "$GITHUB_SHA" \
-            --title "TurboHub v0.1.0（未签名 IPA）· ${STAMP} 构建" \
+            --title "TurboHub v${APP_VERSION} · 构建 ${BUILD_NUMBER}（未签名 IPA）· ${STAMP} 构建" \
             --notes "$NOTES"
-          gh release upload "$TAG" build/TurboHub-unsigned.ipa --clobber
+          gh release upload "$TAG" "build/${IPA_NAME}" --clobber
 
       - name: Publish unsigned IPA to repository root
         if: github.ref == 'refs/heads/main'
         run: |
           set -e
-          REMOTE_MAIN=$(git ls-remote origin refs/heads/main | awk '{print $1}')
+          git fetch origin main
+          REMOTE_MAIN=$(git rev-parse origin/main)
           if [ "$REMOTE_MAIN" != "$GITHUB_SHA" ]; then
-            echo "main has advanced to $REMOTE_MAIN; a newer workflow run will publish the IPA"
-            exit 0
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" "$REMOTE_MAIN"; then
+              echo "main diverged from $GITHUB_SHA; a newer workflow run will publish the IPA"
+              exit 0
+            fi
+            CHANGED=$(git diff --name-only "$GITHUB_SHA" "$REMOTE_MAIN" | grep -vE '^(README\.md|TurboHub[^/]*-unsigned\.ipa)$' || true)
+            if [ -n "$CHANGED" ]; then
+              echo "main has new source changes; a newer workflow run will publish the IPA"
+              echo "$CHANGED"
+              exit 0
+            fi
           fi
-          cp build/TurboHub-unsigned.ipa TurboHub-unsigned.ipa
-          python3 - <<'PY'
+          cp "build/${IPA_NAME}" "${IPA_NAME}"
+          rm -f TurboHub-unsigned.ipa
+          find . -maxdepth 1 -type f -name 'TurboHub-*-unsigned.ipa' ! -name "$IPA_NAME" -delete
+          APP_VERSION="${APP_VERSION}" BUILD_NUMBER="${BUILD_NUMBER}" IPA_NAME="${IPA_NAME}" python3 - <<'PY'
           import hashlib
+          import os
           import pathlib
           import re
-          ipa = pathlib.Path('TurboHub-unsigned.ipa')
+          ipa_name = os.environ['IPA_NAME']
+          version = os.environ['APP_VERSION']
+          build = os.environ['BUILD_NUMBER']
+          ipa = pathlib.Path(ipa_name)
           size_mb = ipa.stat().st_size / (1024 * 1024)
           digest = hashlib.sha256(ipa.read_bytes()).hexdigest()
+          url = f'https://github.com/LUNBATiC/TurboHub/raw/main/{ipa_name}'
           readme = pathlib.Path('README.md')
           text = readme.read_text()
-          text = re.sub(r'（[0-9.]+ MB）', f'（{size_mb:.1f} MB）', text, count=1)
-          text = re.sub(r'- SHA-256：`[0-9a-f]{64}`', f'- SHA-256：`{digest}`', text)
+          text, n_top = re.subn(
+              r'(- \*\*iPhone / iPad（iOS 26\+）\*\*：\*\*\[下载最新 IPA（)v[^ ·]+ · 构建 [0-9]+(）\]\()[^)]+(\)\*\*)',
+              rf'\g<1>v{version} · 构建 {build}\g<3>{url}\g<4>',
+              text,
+              count=1,
+          )
+          text, n_detail = re.subn(
+              r'\*\*\[下载 TurboHub[^\]]*\]\([^)]+\)\*\*（[0-9.]+ MB）',
+              f'**[下载 {ipa_name}]({url})**（{size_mb:.1f} MB）',
+              text,
+              count=1,
+          )
+          text, n_ver = re.subn(
+              r'- iOS 版本：v[^\n]+',
+              f'- iOS 版本：v{version}（构建 {build}）',
+              text,
+              count=1,
+          )
+          text, n_hash = re.subn(
+              r'- SHA-256：`[0-9a-f]{64}`',
+              f'- SHA-256：`{digest}`',
+              text,
+              count=1,
+          )
+          assert (n_top, n_detail, n_ver, n_hash) == (1, 1, 1, 1), (n_top, n_detail, n_ver, n_hash)
           readme.write_text(text)
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add TurboHub-unsigned.ipa README.md
+          git add -A -- README.md "${IPA_NAME}"
+          for f in $(git ls-files 'TurboHub-*-unsigned.ipa' 'TurboHub-unsigned.ipa'); do
+            if [ "$f" != "${IPA_NAME}" ]; then
+              git rm --cached -- "$f" >/dev/null
+            fi
+          done
           if git diff --cached --quiet; then
             echo "IPA is already up to date"
           else
             git commit -m "Update unsigned IPA build"
-            git push
+            PUSHED=0
+            for attempt in 1 2 3 4 5; do
+              if git push origin HEAD:main; then
+                PUSHED=1
+                break
+              fi
+              echo "push attempt $attempt failed; rebasing on origin/main"
+              git fetch origin main
+              git rebase origin/main
+              sleep 2
+            done
+            test "$PUSHED" = "1"
           fi

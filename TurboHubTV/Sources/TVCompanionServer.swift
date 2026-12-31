@@ -163,6 +163,7 @@ final class TVCompanionServer {
             .replacingOccurrences(of: "__PAIR_TOKEN__", with: token)
             .replacingOccurrences(of: "__PAIR_PORT__", with: "\(port)")
             .replacingOccurrences(of: "__PAIR_HOST__", with: hostAddress ?? "")
+            .replacingOccurrences(of: "__APP_VERSION__", with: TVAppInfo.versionText)
     }
 
     // MARK: - API

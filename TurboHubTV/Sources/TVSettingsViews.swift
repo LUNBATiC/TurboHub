@@ -25,7 +25,7 @@ struct TVSettingsView: View {
                         Text("设置")
                             .font(.system(size: 46, weight: .bold))
                             .foregroundStyle(Color.thText)
-                        Text("Apple TV 版设置。来源与 Cookie 输入建议使用手机扫码完成。")
+                        Text("版本 \(TVAppInfo.versionText) · Apple TV 版设置。来源与 Cookie 输入建议使用手机扫码完成。")
                             .font(.system(size: 21))
                             .foregroundStyle(Color.thSecondary)
                     }
@@ -733,6 +733,9 @@ struct TVAboutView: View {
                         Text("TurboHub · Apple TV")
                             .font(.system(size: 28, weight: .bold))
                             .foregroundStyle(Color.thText)
+                        Text("版本 \(TVAppInfo.versionText)")
+                            .font(.system(size: 21, weight: .semibold))
+                            .foregroundStyle(Color.thAccent)
                         Text("原生 SwiftUI 猫源与 Open 服务媒体中枢。校验并运行你信任的猫源脚本，浏览站点分类、搜索、查看详情与选集，再交给外部播放器。不内置播放内核，不提供任何片源。")
                             .font(.system(size: 21))
                             .foregroundStyle(Color.thSecondary)

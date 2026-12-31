@@ -2,10 +2,10 @@
 
 ## 直接下载
 
-- **iPhone / iPad（iOS 26+）**：**[下载 TurboHub-unsigned.ipa](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHub-unsigned.ipa)**
-- **Apple TV（tvOS 26+）**：**[下载 TurboHubTV-unsigned.ipa](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHubTV-unsigned.ipa)**
+- **iPhone / iPad（iOS 26+）**：**[下载最新 IPA（v1.0.0 · 构建 0）](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHub-1.0.0-build0-unsigned.ipa)**
+- **Apple TV（tvOS 26+）**：**[下载最新 IPA（v1.0.0 · 构建 0）](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHubTV-1.0.0-build0-unsigned.ipa)**
 
-> 两个未签名安装包都在仓库根目录。详细说明、文件大小与 SHA-256 见下方“下载安装包”。
+> 两个未签名安装包都在仓库根目录，文件名带版本号与构建号；每次更新都会替换为新版本文件。详细说明、文件大小与 SHA-256 见下方“下载安装包”。
 
 原生 iOS / tvOS（SwiftUI）猫源与 Open 服务媒体中枢：校验并运行你信任的猫源脚本，浏览站点分类、搜索、查看详情与选集，再交给外部播放器。**不内置播放内核，不提供任何片源。**
 
@@ -15,25 +15,27 @@
 
 ### iPhone / iPad（iOS 26+）
 
-**[下载 TurboHub-unsigned.ipa](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHub-unsigned.ipa)**（23.6 MB）
+**[下载 TurboHub-1.0.0-build0-unsigned.ipa](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHub-1.0.0-build0-unsigned.ipa)**（0.0 MB）
 
+- iOS 版本：v1.0.0（构建 0）
 - 这是**未签名**开发包，需要用 AltStore、Sideloadly、ESign、TrollStore 等工具自签后安装。
 - 系统要求：iOS 26.0 或更高版本。
-- 文件也在仓库根目录：`TurboHub-unsigned.ipa`。
-- SHA-256：`15bc80381bcf261b41f64ca090a2de6f8a866c8a30a397b80716dbf3cce0cabc`
-- 当前仓库根目录的 IPA 已包含播放交接修复；GitHub Actions 会在每次代码变更后重新构建并自动更新这里的大小与 SHA-256。
+- 文件也在仓库根目录，文件名带版本号与构建号。
+- SHA-256：`0000000000000000000000000000000000000000000000000000000000000000`
+- 当前仓库根目录的 IPA 已包含播放交接修复；GitHub Actions 会在每次代码变更后重新构建并自动更新这里的大小、版本号与 SHA-256。
 - [Releases 页面](https://github.com/LUNBATiC/TurboHub/releases)同样是每次构建后重建的发行版，标题里的时间是本次构建时间（北京时间），说明里带文件大小与 SHA-256，方便确认是不是最新一版。
 - 也可以直接在 FreeMilk 里点 **Run** 在云模拟器中运行；GitHub Releases 的自动构建发布由 Actions 生成。
 
 ### Apple TV（tvOS 26+）
 
-**[下载 TurboHubTV-unsigned.ipa](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHubTV-unsigned.ipa)**（24.4 MB）
+**[下载 TurboHubTV-1.0.0-build0-unsigned.ipa](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHubTV-1.0.0-build0-unsigned.ipa)**（0.0 MB）
 
+- tvOS 版本：v1.0.0（构建 0）
 - 这是**未签名** tvOS 开发包（IPA 结构：`Payload/TurboHub.app`），需要用支持 tvOS 的签名工具或 Xcode 使用 Apple 开发者签名安装到已注册的 Apple TV。
 - 系统要求：tvOS 26.0 或更高版本。
-- 文件也在仓库根目录：`TurboHubTV-unsigned.ipa`。
-- **tvOS SHA-256**：`6ec3b702a8e46ba0e415760b7a087972d9b82089ddb967f9ccc62725ddd90c4d`
-- GitHub Actions 的 “Build unsigned tvOS app” 会在每次 tvOS 相关变更后重新构建，并自动更新这里的大小与 SHA-256；同一版本的未签名 IPA 也会作为 `TurboHubTV-unsigned-ipa` 工件上传到 Actions 运行页。
+- 文件也在仓库根目录，文件名带版本号与构建号。
+- **tvOS SHA-256**：`0000000000000000000000000000000000000000000000000000000000000000`
+- GitHub Actions 的 “Build unsigned tvOS app” 会在每次 tvOS 相关变更后重新构建，并自动更新这里的大小、版本号与 SHA-256；工件文件名同样带版本号与构建号。
 
 ## 已实现功能
 

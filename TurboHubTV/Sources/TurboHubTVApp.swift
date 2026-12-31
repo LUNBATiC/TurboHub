@@ -1,5 +1,19 @@
 import SwiftUI
 
+enum TVAppInfo {
+    static var shortVersion: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0.0"
+    }
+
+    static var buildNumber: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "1"
+    }
+
+    static var versionText: String {
+        "v\(shortVersion)（构建 \(buildNumber)）"
+    }
+}
+
 @main
 struct TurboHubTVApp: App {
     @State private var app = AppModel()
