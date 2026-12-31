@@ -459,7 +459,7 @@ async function startInspect() {
   const button = $("inspectBtn");
   button.disabled = true;
   button.innerHTML = '<span class="spinner"></span> 正在检测…';
-  $("inspectResult").innerHTML = '<div class="card"><span class="spinner"></span> 正在读取入口并校验内容，请稍候…</div>';
+  $("inspectResult").innerHTML = '<div class="card"><span class="spinner"></span> 正在读取校验值并下载 index.js；猫源脚本可能有几 MB，请稍候…</div>';
   try {
     const data = await api("/api/inspect", { method: "POST", body: { input, mode: $("inspectMode").value } });
     inspectData = data;

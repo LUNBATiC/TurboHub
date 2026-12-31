@@ -89,8 +89,16 @@ public final class LibraryRepository {
     }
 
     public static func defaultRootURL() -> URL {
+        // Physical Apple TV denies arbitrary writes to Library/Application Support and Documents; only
+        // Library/Caches (and tmp) are sandbox-approved for third-party app files. Keep the entire
+        // repository, Node profiles and shared credentials under Caches on tvOS.
+#if os(tvOS)
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+#else
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
+#endif
         return base.appendingPathComponent("TurboHub", isDirectory: true)
     }
 
