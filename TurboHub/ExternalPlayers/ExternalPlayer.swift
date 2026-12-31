@@ -306,6 +306,7 @@ enum PlayerCallbackParser {
 
 // MARK: - Share sheet
 
+#if !os(tvOS)
 struct ShareSheet: UIViewControllerRepresentable {
     let items: [Any]
 
@@ -315,3 +316,4 @@ struct ShareSheet: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) { }
 }
+#endif

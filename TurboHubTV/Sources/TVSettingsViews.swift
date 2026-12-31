@@ -1,0 +1,759 @@
+import SwiftUI
+
+struct TVSettingsView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(TVCompanionServer.self) private var companion
+    @Environment(\.dismiss) private var dismiss
+    @State private var showPairing = false
+
+    var body: some View {
+        ZStack {
+            AmbientBackground(style: .settings)
+                .ignoresSafeArea()
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 24) {
+                    HStack {
+                        Button {
+                            dismiss()
+                        } label: {
+                            Label("返回", systemImage: "chevron.left")
+                        }
+                        .buttonStyle(.bordered)
+                        Spacer()
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("设置")
+                            .font(.system(size: 46, weight: .bold))
+                            .foregroundStyle(Color.thText)
+                        Text("Apple TV 版设置。来源与 Cookie 输入建议使用手机扫码完成。")
+                            .font(.system(size: 21))
+                            .foregroundStyle(Color.thSecondary)
+                    }
+
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 20), GridItem(.flexible(), spacing: 20)], spacing: 20) {
+                        settingsTile(icon: "square.stack.3d.up.fill", title: "媒体库与来源", subtitle: librarySummary, emphasized: false) {
+                            app.path.append(.libraries)
+                        }
+                        settingsTile(icon: "qrcode", title: "手机扫码配置", subtitle: "在手机上添加来源、登录网盘、填写 TMDB", emphasized: true) {
+                            companion.refreshPairingAddress()
+                            showPairing = true
+                        }
+                        settingsTile(icon: "key.horizontal.fill", title: "网盘账号", subtitle: "扫码或 Cookie 登录，所有猫源共用", emphasized: false) {
+                            app.path.append(.cloudAccounts)
+                        }
+                        settingsTile(icon: "text.below.photo.fill", title: "影片元数据", subtitle: TMDBService.hasAPIKey ? "TMDB 已配置" : "TMDB 未配置", emphasized: false) {
+                            app.path.append(.metadata)
+                        }
+                        settingsTile(icon: "play.tv.fill", title: "外部播放器", subtitle: "Infuse / SenPlayer / Rex", emphasized: false) {
+                            app.path.append(.externalPlayers)
+                        }
+                        settingsTile(icon: "clock.arrow.circlepath", title: "观看历史", subtitle: "\(app.historyForActiveLibrary.count) 条记录", emphasized: false) {
+                            app.path.append(.history)
+                        }
+                        settingsTile(icon: "doc.text.magnifyingglass", title: "诊断日志", subtitle: "\(app.diagnostics.count) 条记录", emphasized: false) {
+                            app.path.append(.diagnostics)
+                        }
+                        settingsTile(icon: "info.circle.fill", title: "关于 TurboHub", subtitle: "架构、隐私与协议说明", emphasized: false) {
+                            app.path.append(.about)
+                        }
+                    }
+                }
+                .padding(.horizontal, 70)
+                .padding(.vertical, 34)
+            }
+        }
+        .preferredColorScheme(.dark)
+        .sheet(isPresented: $showPairing) {
+            TVPairingSheet()
+                .environment(companion)
+        }
+    }
+
+    private var librarySummary: String {
+        if let active = app.activeLibrary {
+            "\(app.libraries.count) 个来源 · 当前 \(active.displayName)"
+        } else {
+            "\(app.libraries.count) 个来源"
+        }
+    }
+
+    private func settingsTile(icon: String, title: String, subtitle: String, emphasized: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                Image(systemName: icon)
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(emphasized ? Color.thAccent : Color.thText)
+                    .frame(width: 44)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title)
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(Color.thText)
+                    Text(subtitle)
+                        .font(.system(size: 16))
+                        .foregroundStyle(Color.thSecondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color.thTertiary)
+            }
+            .padding(22)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.card)
+    }
+}
+
+// MARK: - Sources
+
+struct TVSourcesView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(TVCompanionServer.self) private var companion
+    @Environment(\.dismiss) private var dismiss
+    @State private var showPairing = false
+    @State private var pendingDeleteID: UUID?
+
+    var body: some View {
+        ZStack {
+            AmbientBackground(style: .settings)
+                .ignoresSafeArea()
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 22) {
+                    HStack {
+                        Button { dismiss() } label: {
+                            Label("返回", systemImage: "chevron.left")
+                        }
+                        .buttonStyle(.bordered)
+                        Spacer()
+                        Button {
+                            companion.refreshPairingAddress()
+                            showPairing = true
+                        } label: {
+                            Label("手机扫码添加来源", systemImage: "qrcode")
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    Text("媒体库与来源")
+                        .font(.system(size: 44, weight: .bold))
+                        .foregroundStyle(Color.thText)
+                    Text("在手机上添加猫源或 Open 服务，并确认脚本指纹；这里可以切换、刷新或删除已有来源。")
+                        .font(.system(size: 21))
+                        .foregroundStyle(Color.thSecondary)
+
+                    HStack(alignment: .top, spacing: 34) {
+                        VStack(spacing: 16) {
+                            ForEach(app.libraries) { library in
+                                sourceCard(library)
+                            }
+                            if app.libraries.isEmpty {
+                                Text("还没有来源，请用手机扫码添加")
+                                    .font(.system(size: 21, weight: .semibold))
+                                    .foregroundStyle(Color.thSecondary)
+                                    .padding(30)
+                                    .frame(maxWidth: .infinity)
+                                    .glassCard(radius: 24)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+
+                        VStack(spacing: 12) {
+                            TVPairingPanel(side: 250)
+                            Text("手机配对页可添加、编辑、切换与删除来源")
+                                .font(.system(size: 16))
+                                .foregroundStyle(Color.thSecondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(22)
+                        .frame(width: 360)
+                        .glassCard(radius: 26)
+                    }
+                }
+                .padding(.horizontal, 70)
+                .padding(.vertical, 34)
+            }
+        }
+        .preferredColorScheme(.dark)
+        .sheet(isPresented: $showPairing) {
+            TVPairingSheet()
+                .environment(companion)
+        }
+    }
+
+    private func sourceCard(_ library: MediaLibrary) -> some View {
+        let active = app.activeLibraryID == library.id
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Text(library.emoji)
+                    .font(.system(size: 30))
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(library.displayName)
+                            .font(.system(size: 24, weight: .bold))
+                            .foregroundStyle(Color.thText)
+                            .lineLimit(1)
+                        InfoBadge(text: library.kindLabel, color: library.kind == .catPaw ? .thAccent : .thBlue)
+                        if active {
+                            InfoBadge(text: "当前", color: .thGreen)
+                        }
+                    }
+                    Text(library.hostLabel)
+                        .font(.system(size: 16))
+                        .foregroundStyle(Color.thSecondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+            }
+            if let script = library.script {
+                Text("SHA-256 \(script.scriptSHA256.prefix(24))…")
+                    .font(.system(size: 14, design: .monospaced))
+                    .foregroundStyle(Color.thTertiary)
+                    .lineLimit(1)
+            }
+            HStack(spacing: 12) {
+                if !active {
+                    Button("设为当前") {
+                        Task { await app.activateLibrary(id: library.id) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                if active {
+                    Button("刷新") {
+                        Task { await app.refreshActiveLibrary() }
+                    }
+                    .buttonStyle(.bordered)
+                }
+                Button(pendingDeleteID == library.id ? "再按一次确认删除" : "删除") {
+                    if pendingDeleteID == library.id {
+                        pendingDeleteID = nil
+                        Task { await app.deleteLibrary(id: library.id) }
+                    } else {
+                        pendingDeleteID = library.id
+                    }
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(radius: 22)
+    }
+}
+
+// MARK: - Cloud accounts
+
+struct TVCloudAccountsView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(TVCompanionServer.self) private var companion
+    @Environment(\.dismiss) private var dismiss
+    @State private var credentials: JSONValue?
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+    @State private var unsupportedMessage: String?
+    @State private var busyProvider: TVCloudProvider?
+    @State private var showPairing = false
+
+    private var runtimeLibrary: MediaLibrary? { app.cloudRuntimeLibrary() }
+    private var configuredCount: Int {
+        guard let credentials else { return 0 }
+        return TVCloudProvider.allCases.filter { $0.isConfigured(in: credentials) }.count
+    }
+
+    var body: some View {
+        ZStack {
+            AmbientBackground(style: .settings)
+                .ignoresSafeArea()
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack {
+                        Button { dismiss() } label: {
+                            Label("返回", systemImage: "chevron.left")
+                        }
+                        .buttonStyle(.bordered)
+                        Spacer()
+                        Button {
+                            Task { await reload() }
+                        } label: {
+                            Label("刷新状态", systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(.bordered)
+                        Button {
+                            companion.refreshPairingAddress()
+                            showPairing = true
+                        } label: {
+                            Label("手机填写 Cookie", systemImage: "qrcode")
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    Text("网盘账号")
+                        .font(.system(size: 44, weight: .bold))
+                        .foregroundStyle(Color.thText)
+                    Text("扫码登录或用手机填写 Cookie，一次登录即可同步到所有猫源。凭据只保存在 Apple TV 本机。")
+                        .font(.system(size: 21))
+                        .foregroundStyle(Color.thSecondary)
+
+                    if runtimeLibrary == nil {
+                        Text("先添加一个猫源订阅，才能借用它的配置中心登录网盘。")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(Color.thSecondary)
+                            .padding(26)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .glassCard(radius: 24)
+                    } else if isLoading, credentials == nil {
+                        TVSpinnerRow(text: "正在读取网盘登录状态…")
+                    } else if let errorMessage, credentials == nil {
+                        TVFailureCard(
+                            failure: SourceFailure(kind: .runtime, title: "读取网盘登录状态失败", message: errorMessage, retryable: true),
+                            retry: { Task { await reload() } }
+                        )
+                    } else if let unsupportedMessage, credentials == nil {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("这个猫源没有提供账号接口")
+                                .font(.system(size: 26, weight: .bold))
+                                .foregroundStyle(Color.thText)
+                            Text(unsupportedMessage)
+                                .font(.system(size: 20))
+                                .foregroundStyle(Color.thSecondary)
+                            Text("可以在手机上打开源设置中心用它自己的网页登录，或切换支持账号接口的猫源。")
+                                .font(.system(size: 18))
+                                .foregroundStyle(Color.thSecondary)
+                        }
+                        .padding(24)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .glassCard(radius: 24)
+                    } else if let credentials {
+                        Text("已登录 \(configuredCount) / \(TVCloudProvider.allCases.count) 个主要网盘")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundStyle(Color.thSecondary)
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible(), spacing: 18)], spacing: 18) {
+                            ForEach(TVCloudProvider.allCases) { provider in
+                                providerCard(provider, data: credentials)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 70)
+                .padding(.vertical, 34)
+            }
+        }
+        .preferredColorScheme(.dark)
+        .task { await reload() }
+        .sheet(isPresented: $showPairing) {
+            TVPairingSheet()
+                .environment(companion)
+        }
+    }
+
+    private func providerCard(_ provider: TVCloudProvider, data: JSONValue) -> some View {
+        let configured = provider.isConfigured(in: data)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: provider.symbol)
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(configured ? Color.thAccent : Color.thSecondary)
+                    .frame(width: 34)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(provider.title)
+                            .font(.system(size: 23, weight: .bold))
+                            .foregroundStyle(Color.thText)
+                        InfoBadge(text: configured ? "已登录" : "未登录", color: configured ? .thGreen : .thSecondary)
+                    }
+                    Text(provider.hint)
+                        .font(.system(size: 15))
+                        .foregroundStyle(Color.thSecondary)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 10) {
+                if let qrProvider = provider.qrProvider {
+                    Button(busyProvider == provider ? "正在获取…" : "在电视上显示二维码") {
+                        Task { await startLogin(provider, qrProvider: qrProvider) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(busyProvider != nil)
+                }
+                Button("手机填写") {
+                    companion.refreshPairingAddress()
+                    showPairing = true
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(radius: 22)
+    }
+
+    @MainActor
+    private func reload() async {
+        guard runtimeLibrary != nil else {
+            isLoading = false
+            credentials = nil
+            unsupportedMessage = nil
+            return
+        }
+        if credentials == nil { isLoading = true }
+        errorMessage = nil
+        unsupportedMessage = nil
+        do {
+            credentials = try await app.fetchCloudCredentials()
+        } catch {
+            if let failure = error as? SourceFailure, failure.kind == .unsupported || failure.status == 404 {
+                unsupportedMessage = "这个猫源没有提供 /website/api/credentials 账号接口。"
+            } else {
+                errorMessage = error.readableMessage
+            }
+        }
+        isLoading = false
+    }
+
+    @MainActor
+    private func startLogin(_ provider: TVCloudProvider, qrProvider: String) async {
+        guard busyProvider == nil else { return }
+        busyProvider = provider
+        defer { busyProvider = nil }
+        do {
+            let task = try await app.startCloudLogin(provider: qrProvider)
+            companion.qrLogin = TVQRSession(title: provider.title, provider: task.provider, task: task)
+        } catch {
+            app.showBanner(error.readableMessage, kind: .error)
+        }
+    }
+}
+
+// MARK: - Metadata settings
+
+struct TVMetadataSettingsView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(TVCompanionServer.self) private var companion
+    @Environment(\.dismiss) private var dismiss
+    @State private var showPairing = false
+
+    var body: some View {
+        ZStack {
+            AmbientBackground(style: .settings)
+                .ignoresSafeArea()
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 22) {
+                    HStack {
+                        Button { dismiss() } label: {
+                            Label("返回", systemImage: "chevron.left")
+                        }
+                        .buttonStyle(.bordered)
+                        Spacer()
+                        Button {
+                            companion.refreshPairingAddress()
+                            showPairing = true
+                        } label: {
+                            Label("用手机填写 TMDB Key", systemImage: "qrcode")
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    Text("影片元数据")
+                        .font(.system(size: 44, weight: .bold))
+                        .foregroundStyle(Color.thText)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 10) {
+                            Image(systemName: TMDBService.hasAPIKey ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                                .font(.system(size: 26, weight: .semibold))
+                                .foregroundStyle(TMDBService.hasAPIKey ? Color.thGreen : Color.thAccent)
+                            Text(TMDBService.hasAPIKey ? "TMDB 已配置" : "TMDB 未配置")
+                                .font(.system(size: 28, weight: .bold))
+                                .foregroundStyle(Color.thText)
+                        }
+                        Text("TMDB 的中文片名、海报、评分、简介、演职员与每集资料会优先显示在详情页；未匹配时自动回退站点数据，不影响播放。")
+                            .font(.system(size: 21))
+                            .foregroundStyle(Color.thSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("在手机上配对后进入“设置”填写 TMDB API Key；Key 保存在 Apple TV 的钥匙串里。可在 https://www.themoviedb.org/settings/api 免费申请。")
+                            .font(.system(size: 19))
+                            .foregroundStyle(Color.thSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if TMDBKeyStore.hasKey {
+                            Button("清除本机填写的 TMDB Key") {
+                                TMDBKeyStore.clear()
+                                app.showBanner("已清除本机 TMDB API Key", kind: .info)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                    .padding(26)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .glassCard(radius: 26)
+                }
+                .padding(.horizontal, 70)
+                .padding(.vertical, 34)
+            }
+        }
+        .preferredColorScheme(.dark)
+        .sheet(isPresented: $showPairing) {
+            TVPairingSheet()
+                .environment(companion)
+        }
+    }
+}
+
+// MARK: - External players
+
+struct TVExternalPlayersView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            AmbientBackground(style: .settings)
+                .ignoresSafeArea()
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack {
+                        Button { dismiss() } label: {
+                            Label("返回", systemImage: "chevron.left")
+                        }
+                        .buttonStyle(.bordered)
+                        Spacer()
+                    }
+                    Text("外部播放器")
+                        .font(.system(size: 44, weight: .bold))
+                        .foregroundStyle(Color.thText)
+                    Text("TurboHub 不内置播放内核。Apple TV 版会把解析出的地址交给外部播放器；如果对应的 Apple TV 应用没有注册 URL Scheme，交接时会给出明确提示。")
+                        .font(.system(size: 21))
+                        .foregroundStyle(Color.thSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: 16) {
+                        ForEach(ExternalPlayerID.allCases) { player in
+                            let installed = ExternalPlayerAdapter.isInstalled(player)
+                            HStack(alignment: .top, spacing: 16) {
+                                Image(systemName: player.iconName)
+                                    .font(.system(size: 28, weight: .semibold))
+                                    .foregroundStyle(installed ? Color.thAccent : Color.thSecondary)
+                                    .frame(width: 42)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack(spacing: 10) {
+                                        Text(player.displayName)
+                                            .font(.system(size: 25, weight: .bold))
+                                            .foregroundStyle(Color.thText)
+                                        InfoBadge(text: installed ? "已检测到" : "未检测到", color: installed ? .thGreen : .thSecondary)
+                                    }
+                                    Text(player.interfaceSummary)
+                                        .font(.system(size: 19))
+                                        .foregroundStyle(Color.thSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text(player.docsNote)
+                                        .font(.system(size: 16))
+                                        .foregroundStyle(Color.thTertiary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(22)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .glassCard(radius: 22)
+                        }
+                    }
+                }
+                .padding(.horizontal, 70)
+                .padding(.vertical, 34)
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
+// MARK: - Diagnostics
+
+struct TVDiagnosticsView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            AmbientBackground(style: .plain)
+                .ignoresSafeArea()
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack {
+                        Button { dismiss() } label: {
+                            Label("返回", systemImage: "chevron.left")
+                        }
+                        .buttonStyle(.bordered)
+                        Spacer()
+                        Button("清空日志") {
+                            app.clearDiagnostics()
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    Text("诊断日志")
+                        .font(.system(size: 44, weight: .bold))
+                        .foregroundStyle(Color.thText)
+                    if app.diagnostics.isEmpty {
+                        Text("暂无日志")
+                            .font(.system(size: 22))
+                            .foregroundStyle(Color.thSecondary)
+                            .padding(26)
+                            .frame(maxWidth: .infinity)
+                            .glassCard(radius: 22)
+                    } else {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(app.diagnostics.prefix(100)) { event in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("[\(event.level.rawValue.uppercased())] [\(event.stage)] \(event.message)")
+                                        .font(.system(size: 18, weight: .semibold))
+                                        .foregroundStyle(levelColor(event.level))
+                                    if let detail = event.detail, !detail.isEmpty {
+                                        Text(detail)
+                                            .font(.system(size: 15, design: .monospaced))
+                                            .foregroundStyle(Color.thSecondary)
+                                            .lineLimit(4)
+                                    }
+                                    Text(event.timestamp.formatted(date: .abbreviated, time: .standard))
+                                        .font(.system(size: 13, design: .monospaced))
+                                        .foregroundStyle(Color.thTertiary)
+                                }
+                                .padding(16)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .glassCard(radius: 16)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 70)
+                .padding(.vertical, 34)
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func levelColor(_ level: DiagnosticLevel) -> Color {
+        switch level {
+        case .info: return .thBlue
+        case .success: return .thGreen
+        case .warning: return .thAccent
+        case .error: return .thRed
+        }
+    }
+}
+
+// MARK: - History
+
+struct TVHistoryView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            AmbientBackground(style: .plain)
+                .ignoresSafeArea()
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack {
+                        Button { dismiss() } label: {
+                            Label("返回", systemImage: "chevron.left")
+                        }
+                        .buttonStyle(.bordered)
+                        Spacer()
+                    }
+                    Text("观看历史")
+                        .font(.system(size: 44, weight: .bold))
+                        .foregroundStyle(Color.thText)
+                    let entries = app.historyForActiveLibrary
+                    if entries.isEmpty {
+                        Text("还没有观看记录")
+                            .font(.system(size: 22))
+                            .foregroundStyle(Color.thSecondary)
+                            .padding(26)
+                            .frame(maxWidth: .infinity)
+                            .glassCard(radius: 22)
+                    } else {
+                        VStack(spacing: 14) {
+                            ForEach(entries.prefix(60)) { entry in
+                                Button {
+                                    Task { await app.openHistoryEntry(entry) }
+                                } label: {
+                                    HStack(spacing: 16) {
+                                        VStack(alignment: .leading, spacing: 5) {
+                                            Text(entry.itemTitle)
+                                                .font(.system(size: 23, weight: .semibold))
+                                                .foregroundStyle(Color.thText)
+                                                .lineLimit(1)
+                                            Text("\(entry.episodeName) · \(entry.lineName) · \(entry.playerName ?? entry.libraryName)")
+                                                .font(.system(size: 16))
+                                                .foregroundStyle(Color.thSecondary)
+                                                .lineLimit(1)
+                                            if let progress = entry.progressSeconds, progress > 0 {
+                                                Text("进度 \(Int(progress / 60)) 分钟" + (entry.completed == true ? " · 已看完" : ""))
+                                                    .font(.system(size: 15, weight: .medium))
+                                                    .foregroundStyle(entry.completed == true ? Color.thGreen : Color.thAccent)
+                                            }
+                                        }
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 17, weight: .semibold))
+                                            .foregroundStyle(Color.thTertiary)
+                                    }
+                                    .padding(20)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.card)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 70)
+                .padding(.vertical, 34)
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
+// MARK: - About
+
+struct TVAboutView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            AmbientBackground(style: .settings)
+                .ignoresSafeArea()
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack {
+                        Button { dismiss() } label: {
+                            Label("返回", systemImage: "chevron.left")
+                        }
+                        .buttonStyle(.bordered)
+                        Spacer()
+                    }
+                    Text("关于 TurboHub")
+                        .font(.system(size: 44, weight: .bold))
+                        .foregroundStyle(Color.thText)
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("TurboHub · Apple TV")
+                            .font(.system(size: 28, weight: .bold))
+                            .foregroundStyle(Color.thText)
+                        Text("原生 SwiftUI 猫源与 Open 服务媒体中枢。校验并运行你信任的猫源脚本，浏览站点分类、搜索、查看详情与选集，再交给外部播放器。不内置播放内核，不提供任何片源。")
+                            .font(.system(size: 21))
+                            .foregroundStyle(Color.thSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("手机扫码配置：Apple TV 上的本机配对服务只监听局域网，并需要电视屏幕二维码里的配对令牌。手机可添加来源、确认脚本指纹、登录网盘、填写 TMDB Key 与查看诊断。")
+                            .font(.system(size: 20))
+                            .foregroundStyle(Color.thSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("猫源脚本是第三方程序，在 Apple TV 内嵌的 Node 运行时中执行，并非强隔离沙箱；请只添加你信任并有权访问的来源。")
+                            .font(.system(size: 18))
+                            .foregroundStyle(Color.thTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(26)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .glassCard(radius: 26)
+                }
+                .padding(.horizontal, 70)
+                .padding(.vertical, 34)
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+}

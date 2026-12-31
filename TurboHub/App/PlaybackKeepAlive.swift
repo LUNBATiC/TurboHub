@@ -1,5 +1,7 @@
 import AVFoundation
+#if os(iOS)
 import UIKit
+#endif
 
 /// Keeps TurboHub (and therefore the embedded Node media proxy and its loopback HTTP servers) running while an
 /// external player such as Infuse or SenPlayer is in the foreground.
@@ -16,7 +18,9 @@ final class PlaybackKeepAlive {
 
     private var silentPlayer: AVAudioPlayer?
     private var stopTask: Task<Void, Never>?
+#if os(iOS)
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+#endif
     private var interruptionObserver: NSObjectProtocol?
     private(set) var isActive = false
     private(set) var lastMessage: String?
@@ -48,7 +52,9 @@ final class PlaybackKeepAlive {
         }
         silentPlayer?.play()
         observeInterruptionsIfNeeded()
+#if os(iOS)
         beginBackgroundTask()
+#endif
         isActive = true
         scheduleAutoStop()
         return true
@@ -58,7 +64,9 @@ final class PlaybackKeepAlive {
         stopTask?.cancel()
         stopTask = nil
         silentPlayer?.stop()
+#if os(iOS)
         endBackgroundTask()
+#endif
         let session = AVAudioSession.sharedInstance()
         try? session.setActive(false, options: [.notifyOthersOnDeactivation])
         isActive = false
@@ -74,6 +82,7 @@ final class PlaybackKeepAlive {
         }
     }
 
+#if os(iOS)
     private func beginBackgroundTask() {
         endBackgroundTask()
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "TurboHub.PlaybackProxy") { [weak self] in
@@ -92,6 +101,7 @@ final class PlaybackKeepAlive {
         UIApplication.shared.endBackgroundTask(backgroundTask)
         backgroundTask = .invalid
     }
+#endif
 
     private func observeInterruptionsIfNeeded() {
         guard interruptionObserver == nil else { return }

@@ -1,0 +1,89 @@
+name: Build unsigned tvOS app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "TurboHubTV/**"
+      - "Packages/**"
+      - "TurboHub/SharedCoreExports.swift"
+      - "TurboHub/App/AppModel.swift"
+      - "TurboHub/App/ActiveSession.swift"
+      - "TurboHub/App/SharedCredentialStore.swift"
+      - "TurboHub/App/PlaybackKeepAlive.swift"
+      - "TurboHub/App/Theme.swift"
+      - "TurboHub/App/Components.swift"
+      - "TurboHub/App/TMDBMetadata.swift"
+      - "TurboHub/ExternalPlayers/**"
+      - "TurboHub/ScriptRuntime/**"
+      - "TurboHub/Utils/**"
+      - "TurboHub/ENCRYPTED_KEYS.plist"
+      - ".github/workflows/build-tvos.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-tvos:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select newest available Xcode
+        run: |
+          set -e
+          CANDIDATE=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$CANDIDATE" ]; then
+            sudo xcode-select -s "$CANDIDATE"
+          fi
+          xcodebuild -version
+
+      - name: Generate tvOS Xcode project
+        run: |
+          set -e
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          cd TurboHubTV
+          xcodegen generate
+
+      - name: Resolve Swift packages
+        run: |
+          set -e
+          xcodebuild -resolvePackageDependencies \
+            -project TurboHubTV/TurboHubTV.xcodeproj \
+            -scheme TurboHubTV
+
+      - name: Build unsigned tvOS app
+        run: |
+          set -e
+          rm -rf build/TVDerivedData
+          xcodebuild \
+            -project TurboHubTV/TurboHubTV.xcodeproj \
+            -scheme TurboHubTV \
+            -configuration Debug \
+            -sdk appletvos \
+            -derivedDataPath build/TVDerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package tvOS app
+        run: |
+          set -e
+          APP="build/TVDerivedData/Build/Products/Debug-appletvos/TurboHub.app"
+          test -d "$APP"
+          test -f "$APP/node_main.mjs"
+          test -f "$APP/CompanionPage.html"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" build/TurboHubTV-unsigned.app.zip
+          ls -lh build/TurboHubTV-unsigned.app.zip
+
+      - name: Upload tvOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TurboHubTV-unsigned-app
+          path: build/TurboHubTV-unsigned.app.zip
+          if-no-files-found: error

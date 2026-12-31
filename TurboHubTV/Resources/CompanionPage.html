@@ -1,0 +1,851 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e0b12">
+<title>TurboHub · 手机配对</title>
+<style>
+  :root {
+    --bg: #0e0b12;
+    --bg-soft: #15111b;
+    --card: rgba(255,255,255,.055);
+    --card-border: rgba(255,255,255,.11);
+    --text: #f6f3f8;
+    --secondary: #a49ca9;
+    --tertiary: #746c7c;
+    --accent: #e9a23b;
+    --accent-ink: #1d1408;
+    --green: #3bc97a;
+    --red: #f06a6a;
+    --blue: #4d9eea;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; }
+  body {
+    min-height: 100vh;
+    background:
+      radial-gradient(120% 70% at 12% -10%, rgba(233,162,59,.18), transparent 58%),
+      radial-gradient(90% 60% at 95% 4%, rgba(107,79,158,.22), transparent 62%),
+      linear-gradient(180deg, #100c16 0%, #0c0911 100%);
+    -webkit-font-smoothing: antialiased;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 0 16px 96px; }
+  header { padding: calc(18px + env(safe-area-inset-top)) 2px 14px; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-mark { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: linear-gradient(145deg, #f4b85a, #c47a1e); color: #1d1408; font-weight: 800; font-size: 18px; box-shadow: 0 8px 24px rgba(233,162,59,.25); }
+  .brand h1 { margin: 0; font-size: 21px; letter-spacing: .2px; }
+  .brand small { display: block; color: var(--secondary); font-size: 12px; font-weight: 500; margin-top: 2px; }
+  .tv-pill { display: inline-flex; align-items: center; gap: 7px; margin-top: 12px; padding: 7px 11px; border-radius: 999px; background: rgba(255,255,255,.06); border: 1px solid var(--card-border); color: var(--secondary); font-size: 12px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px rgba(59,201,122,.9); }
+  .dot.off { background: var(--red); box-shadow: none; }
+  nav { position: sticky; top: 0; z-index: 20; margin: 0 -16px 14px; padding: 8px 16px; background: rgba(14,11,18,.84); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border-bottom: 1px solid rgba(255,255,255,.06); display: flex; gap: 6px; overflow-x: auto; }
+  nav button { flex: 1 0 auto; border: 0; background: transparent; color: var(--secondary); font: inherit; font-size: 14px; font-weight: 650; padding: 10px 14px; border-radius: 999px; }
+  nav button.active { background: rgba(233,162,59,.16); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(233,162,59,.38); }
+  section.tab { display: none; animation: fade .18s ease; }
+  section.tab.active { display: block; }
+  @keyframes fade { from { opacity: .5; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+  h2 { font-size: 17px; margin: 18px 2px 9px; }
+  .muted { color: var(--secondary); font-size: 13px; line-height: 1.55; }
+  .tiny { color: var(--tertiary); font-size: 12px; line-height: 1.5; }
+  .card { background: var(--card); border: 1px solid var(--card-border); border-radius: 18px; padding: 14px; margin-bottom: 10px; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+  .card.accent { background: linear-gradient(145deg, rgba(233,162,59,.14), rgba(255,255,255,.045)); border-color: rgba(233,162,59,.28); }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .row.between { justify-content: space-between; }
+  .grow { flex: 1; min-width: 0; }
+  .title { font-size: 15.5px; font-weight: 700; overflow-wrap: anywhere; }
+  .subtitle { font-size: 12.5px; color: var(--secondary); margin-top: 3px; overflow-wrap: anywhere; }
+  .badge { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(255,255,255,.08); color: var(--secondary); white-space: nowrap; }
+  .badge.amber { background: rgba(233,162,59,.18); color: var(--accent); }
+  .badge.green { background: rgba(59,201,122,.15); color: var(--green); }
+  .badge.red { background: rgba(240,106,106,.14); color: var(--red); }
+  .badge.blue { background: rgba(77,158,234,.15); color: var(--blue); }
+  button.btn, a.btn { appearance: none; border: 0; font: inherit; font-size: 14px; font-weight: 700; padding: 11px 14px; border-radius: 13px; background: var(--accent); color: var(--accent-ink); display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; line-height: 1.15; }
+  button.btn:active { transform: scale(.98); }
+  button.btn.secondary, a.btn.secondary { background: rgba(255,255,255,.075); color: var(--text); box-shadow: inset 0 0 0 1px var(--card-border); }
+  button.btn.ghost { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1px rgba(233,162,59,.38); }
+  button.btn.danger { background: rgba(240,106,106,.13); color: var(--red); box-shadow: inset 0 0 0 1px rgba(240,106,106,.28); }
+  button.btn.small, a.btn.small { padding: 8px 11px; font-size: 12.5px; border-radius: 11px; }
+  button.btn:disabled { opacity: .48; }
+  .actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px; }
+  label.field { display: block; margin-top: 12px; }
+  label.field span { display: block; color: var(--secondary); font-size: 12.5px; font-weight: 650; margin-bottom: 6px; }
+  input[type=text], input[type=password], textarea, select {
+    width: 100%; background: rgba(255,255,255,.06); color: var(--text); border: 1px solid var(--card-border);
+    border-radius: 13px; padding: 12px 13px; font: inherit; font-size: 16px; outline: none;
+  }
+  textarea { min-height: 92px; resize: vertical; line-height: 1.45; }
+  input:focus, textarea:focus, select:focus { border-color: rgba(233,162,59,.65); box-shadow: 0 0 0 3px rgba(233,162,59,.12); }
+  select option { background: #1a1620; color: var(--text); }
+  .checkline { display: flex; align-items: flex-start; gap: 10px; margin-top: 11px; font-size: 13.5px; color: var(--text); line-height: 1.45; }
+  .checkline input { margin-top: 2px; accent-color: var(--accent); width: 18px; height: 18px; }
+  .steps { list-style: none; padding: 0; margin: 10px 0 0; }
+  .steps li { display: flex; gap: 9px; padding: 7px 0; border-top: 1px solid rgba(255,255,255,.06); font-size: 13px; }
+  .steps li:first-child { border-top: 0; }
+  .steps .icon { width: 18px; text-align: center; flex: none; }
+  .steps .ok { color: var(--green); }
+  .steps .warn { color: var(--accent); }
+  .steps .fail { color: var(--red); }
+  .steps .skip { color: var(--tertiary); }
+  .steps small { display: block; color: var(--secondary); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+  .fingerprint { margin-top: 11px; padding: 11px 12px; border-radius: 13px; background: rgba(0,0,0,.26); border: 1px solid rgba(255,255,255,.07); font-size: 12px; color: var(--secondary); line-height: 1.55; word-break: break-all; }
+  .fingerprint b { color: var(--text); font-weight: 650; }
+  .errorbox { background: rgba(240,106,106,.1); border-color: rgba(240,106,106,.28); color: #ffd6d6; }
+  .notice { background: rgba(77,158,234,.1); border-color: rgba(77,158,234,.28); color: #d8ebff; font-size: 13px; line-height: 1.55; }
+  .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(255,255,255,.22); border-top-color: var(--accent); animation: spin .8s linear infinite; display: inline-block; vertical-align: -3px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .hidden { display: none !important; }
+  .empty { text-align: center; padding: 26px 12px; color: var(--secondary); font-size: 13.5px; line-height: 1.6; }
+  .toast { position: fixed; left: 16px; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 60; background: #211a2b; border: 1px solid rgba(255,255,255,.14); color: var(--text); border-radius: 15px; padding: 12px 14px; font-size: 13.5px; font-weight: 600; box-shadow: 0 16px 40px rgba(0,0,0,.5); opacity: 0; transform: translateY(10px); transition: .22s; pointer-events: none; }
+  .toast.show { opacity: 1; transform: none; }
+  .toast.error { border-color: rgba(240,106,106,.45); color: #ffd6d6; }
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.62); z-index: 50; display: flex; align-items: flex-end; justify-content: center; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
+  .modal { width: 100%; max-width: 560px; max-height: 86vh; overflow-y: auto; background: #19141f; border: 1px solid rgba(255,255,255,.12); border-radius: 22px; padding: 17px; box-shadow: 0 24px 60px rgba(0,0,0,.6); }
+  .modal h3 { margin: 0 0 4px; font-size: 18px; }
+  pre.diag { white-space: pre-wrap; word-break: break-word; background: rgba(0,0,0,.28); border: 1px solid var(--card-border); border-radius: 13px; padding: 12px; font-size: 11.5px; color: var(--secondary); max-height: 280px; overflow: auto; margin: 10px 0 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="brand-mark">T</div>
+      <div>
+        <h1>TurboHub</h1>
+        <small>手机配对 · 在手机上完成 Apple TV 配置</small>
+      </div>
+    </div>
+    <div class="tv-pill"><span class="dot" id="tvDot"></span><span id="tvAddress">连接电视中…</span></div>
+  </header>
+
+  <nav id="tabs">
+    <button data-tab="sources" class="active">来源</button>
+    <button data-tab="add">添加来源</button>
+    <button data-tab="cloud">网盘账号</button>
+    <button data-tab="settings">设置</button>
+  </nav>
+
+  <section class="tab active" id="tab-sources">
+    <div id="sessionStatus"></div>
+    <h2>已添加的来源</h2>
+    <div id="libraryList"><div class="card empty"><span class="spinner"></span> 正在读取电视状态…</div></div>
+    <p class="tiny">登录凭据、脚本与 TMDB Key 只保存在 Apple TV 上，由电视上的 TurboHub 使用；这个手机页面仅在同一局域网内受配对令牌保护。</p>
+  </section>
+
+  <section class="tab" id="tab-add">
+    <div class="card">
+      <div class="title">添加源链接</div>
+      <div class="subtitle">支持 CatPaw 订阅（index.js.md5 / index.js / dist.zip）与 Open 服务（/config）。</div>
+      <label class="field"><span>粘贴链接</span>
+        <textarea id="inspectInput" placeholder="例如 https://cat.shayin.cc.cd/vip/index.js.md5 或 Open 服务地址" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+      </label>
+      <label class="field"><span>识别方式</span>
+        <select id="inspectMode">
+          <option value="auto">自动识别（推荐）</option>
+          <option value="open">Open 服务 /config</option>
+          <option value="catpaw">CatPaw 猫源脚本</option>
+        </select>
+      </label>
+      <div class="actions">
+        <button class="btn" id="inspectBtn">检测来源</button>
+      </div>
+    </div>
+    <div id="inspectResult"></div>
+  </section>
+
+  <section class="tab" id="tab-cloud">
+    <div class="card accent">
+      <div class="title">一次登录，所有猫源共用</div>
+      <div class="subtitle">在手机上填写网盘 Cookie，或让 Apple TV 显示二维码后用对应的网盘 App 扫描电视屏幕。登录状态会同步到每个猫源。</div>
+    </div>
+    <div id="cloudContent"><div class="card empty"><span class="spinner"></span> 正在读取网盘账号状态…</div></div>
+  </section>
+
+  <section class="tab" id="tab-settings">
+    <div class="card">
+      <div class="title">影片元数据（TMDB）</div>
+      <div class="subtitle" id="tmdbStatus">正在读取…</div>
+      <label class="field"><span>TMDB API Key</span>
+        <input type="password" id="tmdbInput" placeholder="粘贴 TMDB API Key" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </label>
+      <div class="actions">
+        <button class="btn" id="tmdbSaveBtn">保存 Key</button>
+        <button class="btn secondary" id="tmdbClearBtn">清除</button>
+      </div>
+      <p class="tiny" style="margin-top:10px">可在 themoviedb.org 免费申请 API Key。Key 保存在 Apple TV 的钥匙串里，用于详情页的中文片名、海报、评分与演职员。</p>
+    </div>
+
+    <div class="card">
+      <div class="title">当前媒体库</div>
+      <div class="subtitle" id="activeSummary">正在读取…</div>
+      <div class="actions">
+        <button class="btn secondary small" id="refreshActiveBtn">刷新当前站点</button>
+        <button class="btn secondary small" id="refreshStateBtn">刷新状态</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row between">
+        <div>
+          <div class="title">诊断日志</div>
+          <div class="subtitle">连接、脚本校验与网盘接口的最近记录</div>
+        </div>
+        <button class="btn secondary small" id="diagToggleBtn">查看</button>
+      </div>
+      <div id="diagWrap" class="hidden">
+        <pre class="diag" id="diagText">暂无日志</pre>
+        <div class="actions">
+          <button class="btn secondary small" id="diagRefreshBtn">刷新日志</button>
+          <button class="btn danger small" id="diagClearBtn">清空日志</button>
+        </div>
+      </div>
+    </div>
+
+    <p class="tiny">TurboHub Apple TV 版 · 手机配对页面由电视上的本机服务提供，只能在同一局域网内打开。</p>
+  </section>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="modal-backdrop hidden" id="modalBackdrop">
+  <div class="modal" id="modalContent"></div>
+</div>
+
+<script>
+const TOKEN = "__PAIR_TOKEN__";
+const TV_NAME = "TurboHub · Apple TV";
+let currentState = null;
+let lastCloudRevision = null;
+let lastQRActive = false;
+let inspectData = null;
+let inspectTimer = null;
+let activeTab = "sources";
+let cloudLoading = false;
+
+const $ = (id) => document.getElementById(id);
+const esc = (value) => String(value == null ? "" : value)
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+function toast(message, isError = false) {
+  const el = $("toast");
+  el.textContent = message;
+  el.className = "toast show" + (isError ? " error" : "");
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => { el.className = "toast"; }, 3200);
+}
+
+function openModal(html) {
+  $("modalContent").innerHTML = html;
+  $("modalBackdrop").classList.remove("hidden");
+}
+function closeModal() {
+  $("modalBackdrop").classList.add("hidden");
+  $("modalContent").innerHTML = "";
+}
+$("modalBackdrop").addEventListener("click", (event) => {
+  if (event.target === $("modalBackdrop")) closeModal();
+});
+
+async function api(path, options = {}) {
+  const opts = Object.assign({}, options);
+  opts.headers = Object.assign({ "x-pair-token": TOKEN }, options.headers || {});
+  if (opts.body && typeof opts.body !== "string") {
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(opts.body);
+  }
+  const joiner = path.includes("?") ? "&" : "?";
+  let response;
+  try {
+    response = await fetch(path + joiner + "t=" + encodeURIComponent(TOKEN), opts);
+  } catch (error) {
+    throw new Error("无法连接 Apple TV，请确认手机和电视在同一个 Wi-Fi");
+  }
+  let data = null;
+  try { data = await response.json(); } catch (_) { data = null; }
+  if (!response.ok || !data || data.ok === false) {
+    throw new Error((data && (data.error || data.message)) || ("请求失败（HTTP " + response.status + "）"));
+  }
+  return data;
+}
+
+function switchTab(name) {
+  activeTab = name;
+  document.querySelectorAll("nav button").forEach((button) => {
+    button.classList.toggle("active", button.dataset.tab === name);
+  });
+  document.querySelectorAll("section.tab").forEach((section) => {
+    section.classList.toggle("active", section.id === "tab-" + name);
+  });
+  if (name === "cloud") loadCloud();
+  if (name === "settings") refreshDiagnosticsIfOpen();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+document.querySelectorAll("nav button").forEach((button) => {
+  button.addEventListener("click", () => switchTab(button.dataset.tab));
+});
+
+// MARK: State polling
+
+async function refreshState(options = {}) {
+  try {
+    const data = await api("/api/state");
+    const previous = currentState;
+    currentState = data;
+    renderState(data);
+    const qrActive = !!(data.qrLogin && data.qrLogin.active);
+    if (lastCloudRevision !== data.cloudRevision || (lastQRActive && !qrActive)) {
+      lastCloudRevision = data.cloudRevision;
+      if (activeTab === "cloud") loadCloud();
+    }
+    lastQRActive = qrActive;
+    if (activeTab === "cloud" && !options.quiet) renderQRBanner(data);
+    if (activeTab === "cloud" && (previous && previous.cloudRevision !== data.cloudRevision)) {
+      loadCloud();
+    }
+  } catch (error) {
+    $("tvDot").classList.add("off");
+    $("tvAddress").textContent = "与电视的连接中断";
+    if (activeTab === "sources" && !currentState) {
+      $("sessionStatus").innerHTML = '<div class="card errorbox">' + esc(error.message) + '</div>';
+    }
+  }
+}
+
+function renderState(state) {
+  $("tvDot").classList.remove("off");
+  $("tvAddress").textContent = state.hostAddress
+    ? "Apple TV · " + state.hostAddress + ":" + state.port
+    : "Apple TV";
+  renderSession(state);
+  renderLibraries(state);
+  renderSettingsSummary(state);
+  if (activeTab === "cloud") renderQRBanner(state);
+}
+
+function failureBlock(failure, title) {
+  if (!failure) return "";
+  return '<div class="card errorbox">' +
+    '<div class="title">' + esc(failure.title || title || "出错了") + '</div>' +
+    '<div class="subtitle" style="color:inherit;opacity:.9">' + esc(failure.message || "") + '</div>' +
+    (failure.detail ? '<div class="tiny" style="margin-top:6px;color:inherit;opacity:.75;word-break:break-all">' + esc(failure.detail) + '</div>' : '') +
+    '</div>';
+}
+
+function renderSession(state) {
+  const holder = $("sessionStatus");
+  const session = state.session;
+  if (!state.libraries || state.libraries.length === 0) {
+    holder.innerHTML = '<div class="card notice">还没有来源。请切到“添加来源”，粘贴猫源链接或 Open 服务地址；也可以在电视上用遥控器操作。</div>';
+    return;
+  }
+  if (session && session.connected) {
+    const sites = (session.sites || []);
+    const options = sites.map((site) =>
+      '<option value="' + esc(site.key) + '"' + (site.selected ? ' selected' : '') + '>' + esc(site.name) + '</option>'
+    ).join("");
+    let status = '<div class="card accent">' +
+      '<div class="row between"><div class="grow"><div class="title">' + esc(session.libraryName) + '</div>' +
+      '<div class="subtitle">' + (session.isLoading ? "正在加载内容…" : "当前站点：" + esc(session.selectedSiteName) + " · " + (session.itemCount || 0) + " 个条目") + '</div></div>' +
+      '<span class="badge green">已连接</span></div>';
+    if (sites.length > 0) {
+      status += '<label class="field"><span>切换电视当前站点</span><select id="siteSelect">' + options + '</select></label>';
+    }
+    if (session.error) {
+      status += '<div class="tiny" style="color:#ffb3b3;margin-top:9px">' + esc(session.error.title) + '：' + esc(session.error.message) + '</div>';
+    }
+    status += '</div>';
+    holder.innerHTML = status;
+    const select = $("siteSelect");
+    if (select) {
+      select.addEventListener("change", async () => {
+        try {
+          toast("正在切换到 " + select.options[select.selectedIndex].text + "…");
+          const result = await api("/api/selectSite", { method: "POST", body: { key: select.value } });
+          currentState = result.state;
+          renderState(result.state);
+          toast("已切换站点");
+        } catch (error) { toast(error.message, true); }
+      });
+    }
+  } else if (session && session.connecting) {
+    holder.innerHTML = '<div class="card"><span class="spinner"></span> 正在连接 ' + esc(session.libraryName || "媒体库") + '…</div>';
+  } else if (session && session.error) {
+    holder.innerHTML = failureBlock(session.error, "连接没有完成");
+  } else if (state.activationError) {
+    holder.innerHTML = failureBlock(state.activationError, "连接没有完成");
+  } else {
+    holder.innerHTML = '<div class="card"><span class="spinner"></span> 正在准备媒体库…</div>';
+  }
+}
+
+function renderLibraries(state) {
+  const holder = $("libraryList");
+  const libs = state.libraries || [];
+  if (libs.length === 0) {
+    holder.innerHTML = '<div class="card empty">还没有添加来源。<br>切到“添加来源”开始配置。</div>';
+    return;
+  }
+  holder.innerHTML = libs.map((lib) => {
+    let badges = '<span class="badge ' + (lib.kindRaw === "catPaw" ? "amber" : "blue") + '">' + esc(lib.kind) + '</span>';
+    if (lib.active) badges += ' <span class="badge green">电视当前使用</span>';
+    if (lib.checksumVerified) badges += ' <span class="badge green">MD5 一致</span>';
+    const meta = '<div class="tiny" style="margin-top:5px">' + esc(lib.host || "") + (lib.scriptSHA256 ? '<br>SHA-256 ' + esc(lib.scriptSHA256.slice(0, 20)) + '…' : '') + '</div>';
+    return '<div class="card">' +
+      '<div class="row"><div class="grow"><div class="title">' + esc(lib.emoji || "") + ' ' + esc(lib.name) + '</div>' +
+      '<div style="margin-top:6px">' + badges + '</div>' + meta + '</div></div>' +
+      '<div class="actions">' +
+      (lib.active ? '' : '<button class="btn small" data-action="activate" data-id="' + esc(lib.id) + '">设为当前</button>') +
+      '<button class="btn secondary small" data-action="edit" data-id="' + esc(lib.id) + '">编辑</button>' +
+      '<button class="btn secondary small" data-action="refresh">刷新电视当前库</button>' +
+      '<button class="btn danger small" data-action="delete" data-id="' + esc(lib.id) + '" data-name="' + esc(lib.name) + '">删除</button>' +
+      '</div></div>';
+  }).join("");
+
+  holder.querySelectorAll("[data-action]").forEach((button) => {
+    button.addEventListener("click", () => handleLibraryAction(button.dataset.action, button.dataset.id, button.dataset.name));
+  });
+}
+
+async function handleLibraryAction(action, id, name) {
+  try {
+    if (action === "activate") {
+      toast("正在连接…");
+      const result = await api("/api/activate", { method: "POST", body: { id } });
+      currentState = result.state; renderState(result.state);
+      toast("已切换当前媒体库");
+    } else if (action === "refresh") {
+      toast("正在刷新当前站点…");
+      const result = await api("/api/refresh", { method: "POST", body: {} });
+      currentState = result.state; renderState(result.state);
+      toast("刷新完成");
+    } else if (action === "delete") {
+      if (!confirm("确定删除来源“" + name + "”吗？本机保存的脚本与配置也会一起移除。")) return;
+      const result = await api("/api/delete", { method: "POST", body: { id } });
+      currentState = result.state; renderState(result.state);
+      toast("已删除来源");
+    } else if (action === "edit") {
+      const lib = (currentState.libraries || []).find((item) => item.id === id);
+      if (!lib) return;
+      openModal(
+        '<h3>编辑来源</h3><div class="subtitle">修改电视上显示的简称与图标</div>' +
+        '<label class="field"><span>简称（留空使用元数据）</span><input type="text" id="editName" value="' + esc(lib.manualName || "") + '" placeholder="例如：我的猫源"></label>' +
+        '<label class="field"><span>Emoji 图标</span><input type="text" id="editEmoji" value="' + esc(lib.manualEmoji || "") + '" placeholder="例如：🐱"></label>' +
+        '<label class="checkline"><input type="checkbox" id="editPrefer" ' + (lib.preferMetadata ? "checked" : "") + '> 优先使用来源元数据里的名称与图标</label>' +
+        '<div class="actions"><button class="btn" id="editSaveBtn">保存</button><button class="btn secondary" id="editCancelBtn">取消</button></div>'
+      );
+      $("editCancelBtn").addEventListener("click", closeModal);
+      $("editSaveBtn").addEventListener("click", async () => {
+        try {
+          const result = await api("/api/update", { method: "POST", body: {
+            id: id,
+            name: $("editName").value,
+            emoji: $("editEmoji").value,
+            preferMetadata: $("editPrefer").checked
+          }});
+          currentState = result.state;
+          renderState(result.state);
+          closeModal();
+          toast("已保存来源名称");
+        } catch (error) { toast(error.message, true); }
+      });
+    }
+  } catch (error) { toast(error.message, true); }
+}
+
+// MARK: Inspect & add source
+
+$("inspectBtn").addEventListener("click", startInspect);
+
+async function startInspect() {
+  const input = $("inspectInput").value.trim();
+  if (!input) { toast("请先粘贴来源链接", true); return; }
+  const button = $("inspectBtn");
+  button.disabled = true;
+  button.innerHTML = '<span class="spinner"></span> 正在检测…';
+  $("inspectResult").innerHTML = '<div class="card"><span class="spinner"></span> 正在读取入口并校验内容，请稍候…</div>';
+  try {
+    const data = await api("/api/inspect", { method: "POST", body: { input, mode: $("inspectMode").value } });
+    inspectData = data;
+    renderInspect(data);
+  } catch (error) {
+    $("inspectResult").innerHTML = '<div class="card errorbox">' + esc(error.message) + '</div>';
+  } finally {
+    button.disabled = false;
+    button.textContent = "检测来源";
+  }
+}
+
+const stepIcons = { success: "✓", warning: "!", failure: "✕", skipped: "–", running: "…", pending: "…" };
+const stepClasses = { success: "ok", warning: "warn", failure: "fail", skipped: "skip", running: "warn", pending: "skip" };
+
+function renderInspect(data) {
+  let html = "";
+  const steps = (data.steps || []).map((step) => {
+    return '<li><span class="icon ' + (stepClasses[step.state] || "skip") + '">' + (stepIcons[step.state] || "•") + '</span>' +
+      '<div><b>' + esc(step.title) + '</b>' +
+      (step.detail ? '<small>' + esc(step.detail) + '</small>' : '') +
+      (step.durationMs != null ? '<small>' + step.durationMs + ' ms</small>' : '') +
+      '</div></li>';
+  }).join("");
+
+  html += '<div class="card"><div class="row between"><div class="grow"><div class="title">' + (data.kind === "catPaw" ? "CatPaw 订阅检测" : "Open 服务检测") + '</div>' +
+    '<div class="subtitle">' + esc(data.planSummary || "") + '</div></div>' +
+    '<span class="badge ' + (data.canConfirm ? "green" : "red") + '">' + (data.canConfirm ? "检测通过" : "未通过") + '</span></div>' +
+    '<ul class="steps">' + steps + '</ul></div>';
+
+  if (data.failure) {
+    html += failureBlock(data.failure, "检测未通过");
+  }
+
+  if (data.canConfirm && data.kind === "catPaw" && data.catpaw) {
+    const p = data.catpaw;
+    html += '<div class="card accent">' +
+      '<div class="title">确认信任并运行脚本</div>' +
+      '<div class="subtitle">CatPaw 脚本会在 Apple TV 的本机 Node 运行时中执行。请确认你信任这个来源。</div>' +
+      '<div class="fingerprint">' +
+      '<b>来源：</b>' + esc(p.origin || "") + '<br>' +
+      (p.expectedMD5 ? '<b>期望 MD5：</b>' + esc(p.expectedMD5) + '<br>' : '') +
+      '<b>实际 MD5：</b>' + esc(p.actualMD5 || "") + '<br>' +
+      '<b>校验结果：</b>' + (p.checksumVerified ? "MD5 一致" : (p.checksumProvided ? "MD5 不一致" : "未提供 MD5，已记录 SHA-256")) + '<br>' +
+      '<b>SHA-256：</b>' + esc(p.scriptSHA256 || "") + '<br>' +
+      '<b>脚本大小：</b>' + formatBytes(p.scriptBytes) + '<br>' +
+      '<b>包含配置：</b>' + (p.hasConfig ? "是" : "否") +
+      '</div>' +
+      '<label class="checkline"><input type="checkbox" id="trustCheck"> 我已确认以上指纹，信任并运行这个脚本</label>' +
+      '<div id="addForm"></div>' +
+      '</div>';
+  } else if (data.canConfirm) {
+    html += '<div class="card">' +
+      '<div class="title">保存并连接 Open 服务</div>' +
+      '<div class="subtitle">' + esc((data.open && data.open.siteCount) || 0) + ' 个视频站点 · ' + esc((data.open && data.open.configURL) || data.planSummary || "") + '</div>' +
+      '<div id="addForm"></div>' +
+      '</div>';
+  }
+
+  $("inspectResult").innerHTML = html;
+  if (data.canConfirm) renderAddForm(data);
+  const trust = $("trustCheck");
+  if (trust) trust.addEventListener("change", updateAddButton);
+}
+
+function renderAddForm(data) {
+  const holder = $("addForm");
+  if (!holder) return;
+  const suggestedName = (data.open && data.open.metadataName) || "";
+  const suggestedEmoji = (data.open && data.open.metadataEmoji) || "";
+  holder.innerHTML =
+    '<label class="field"><span>简称（可选，留空会使用来源元数据或域名）</span><input type="text" id="addName" value="' + esc(suggestedName) + '" placeholder="例如：我的猫源"></label>' +
+    '<label class="field"><span>Emoji 图标（可选）</span><input type="text" id="addEmoji" value="' + esc(suggestedEmoji) + '" placeholder="例如：🐱"></label>' +
+    '<label class="checkline"><input type="checkbox" id="addPrefer" ' + (data.kind === "openService" ? "checked" : "") + '> 优先使用来源元数据里的名称与图标</label>' +
+    '<div class="actions"><button class="btn" id="addConfirmBtn">' + (data.kind === "catPaw" ? "信任并添加" : "保存并连接") + '</button></div>' +
+    '<div id="addStatus" class="tiny" style="margin-top:8px"></div>';
+  $("addConfirmBtn").addEventListener("click", confirmAdd);
+  updateAddButton();
+}
+
+function updateAddButton() {
+  const button = $("addConfirmBtn");
+  if (!button) return;
+  const trust = $("trustCheck");
+  if (trust) button.disabled = !trust.checked;
+}
+
+async function confirmAdd() {
+  if (!inspectData || !inspectData.pendingId) return;
+  const button = $("addConfirmBtn");
+  if (button.disabled) return;
+  button.disabled = true;
+  button.innerHTML = '<span class="spinner"></span> 正在保存并连接…';
+  try {
+    const result = await api("/api/add", { method: "POST", body: {
+      pendingId: inspectData.pendingId,
+      name: ($("addName") && $("addName").value) || "",
+      emoji: ($("addEmoji") && $("addEmoji").value) || "",
+      preferMetadata: !!($("addPrefer") && $("addPrefer").checked)
+    }});
+    currentState = result.state;
+    renderState(result.state);
+    $("inspectInput").value = "";
+    $("inspectResult").innerHTML = "";
+    inspectData = null;
+    switchTab("sources");
+    toast("已添加并连接：" + (result.library && result.library.name ? result.library.name : "媒体库"));
+  } catch (error) {
+    toast(error.message, true);
+    if (button) {
+      button.disabled = false;
+      button.textContent = inspectData && inspectData.kind === "catPaw" ? "信任并添加" : "保存并连接";
+    }
+    const status = $("addStatus");
+    if (status) status.textContent = error.message;
+  }
+}
+
+function formatBytes(bytes) {
+  const value = Number(bytes || 0);
+  if (value >= 1024 * 1024) return (value / (1024 * 1024)).toFixed(2) + " MB";
+  if (value >= 1024) return (value / 1024).toFixed(1) + " KB";
+  return value + " B";
+}
+
+// MARK: Cloud accounts
+
+async function loadCloud() {
+  if (cloudLoading) return;
+  cloudLoading = true;
+  const holder = $("cloudContent");
+  if (!holder.innerHTML.includes("正在读取")) {
+    holder.insertAdjacentHTML("afterbegin", '<div class="card" id="cloudLoading"><span class="spinner"></span> 正在读取网盘账号状态…</div>');
+  }
+  try {
+    const data = await api("/api/cloud");
+    renderCloud(data);
+    if (currentState && currentState.cloudRevision != null) lastCloudRevision = currentState.cloudRevision;
+  } catch (error) {
+    holder.innerHTML = '<div class="card errorbox">' + esc(error.message) + '</div>' +
+      '<div class="actions"><button class="btn secondary small" id="cloudRetryBtn">重试</button></div>';
+    const retry = $("cloudRetryBtn");
+    if (retry) retry.addEventListener("click", () => loadCloud());
+  } finally {
+    cloudLoading = false;
+    const loading = $("cloudLoading");
+    if (loading) loading.remove();
+  }
+}
+
+function renderCloud(data) {
+  cloudProvidersCache = data.providers || [];
+  const holder = $("cloudContent");
+  if (!data.available) {
+    holder.innerHTML = '<div class="card notice">' + esc(data.message || "还没有猫源订阅") + '</div>' +
+      '<div class="actions"><button class="btn" id="cloudGoAdd">去添加猫源</button></div>';
+    const go = $("cloudGoAdd");
+    if (go) go.addEventListener("click", () => switchTab("add"));
+    return;
+  }
+  let html = '<div class="card"><div class="row between"><div class="grow"><div class="title">登录环境：' + esc(data.credentialName || data.runtimeName || "猫源") + '</div>' +
+    '<div class="subtitle">已登录 ' + (data.configuredCount || 0) + ' / ' + ((data.providers || []).length) + ' 个主要网盘</div></div>' +
+    '<button class="btn secondary small" id="cloudReloadBtn">刷新</button></div></div>';
+  if (data.unsupported) {
+    html += '<div class="card notice">' + esc(data.unsupported) + '</div>';
+  }
+  if (data.error) {
+    html += '<div class="card errorbox">' + esc(data.error) + '</div>';
+  }
+  html += '<div class="actions" style="margin-bottom:12px">' +
+    '<a class="btn secondary small" href="/go-website?t=' + encodeURIComponent(TOKEN) + '">打开手机版源设置中心</a>' +
+    '</div>';
+
+  html += (data.providers || []).map((provider) => {
+    let actions = "";
+    if (provider.qr) {
+      actions += '<button class="btn small" data-cloud="qr" data-provider="' + esc(provider.id) + '">在电视上显示二维码</button>';
+    }
+    actions += '<button class="btn secondary small" data-cloud="manual" data-provider="' + esc(provider.id) + '">' + esc(provider.manualTitle) + '</button>';
+    if (provider.configured) {
+      actions += '<button class="btn danger small" data-cloud="clear" data-provider="' + esc(provider.id) + '">退出</button>';
+    }
+    return '<div class="card">' +
+      '<div class="row between"><div class="grow"><div class="title">' + esc(provider.title) + '</div>' +
+      '<div class="subtitle">' + esc(provider.hint) + '</div></div>' +
+      '<span class="badge ' + (provider.configured ? "green" : "") + '">' + (provider.configured ? "已登录" : "未登录") + '</span></div>' +
+      '<div class="actions">' + actions + '</div></div>';
+  }).join("");
+
+  holder.innerHTML = html;
+  const reload = $("cloudReloadBtn");
+  if (reload) reload.addEventListener("click", () => loadCloud());
+  holder.querySelectorAll("[data-cloud]").forEach((button) => {
+    button.addEventListener("click", () => handleCloudAction(button.dataset.cloud, button.dataset.provider, button));
+  });
+}
+
+function renderQRBanner(state) {
+  const holder = $("cloudQRBanner");
+  const qr = state.qrLogin;
+  if (!qr || !qr.active) {
+    if (holder) holder.remove();
+    return;
+  }
+  const existing = holder || document.createElement("div");
+  existing.id = "cloudQRBanner";
+  existing.className = "card accent";
+  existing.innerHTML = '<div class="row between"><div class="grow"><div class="title">' + esc(qr.title || "") + ' 扫码登录</div>' +
+    '<div class="subtitle">已发送到 Apple TV。请用对应的手机 App 扫描电视屏幕上的二维码。' + (qr.message ? " " + esc(qr.message) : "") + '</div></div></div>' +
+    '<div class="actions"><button class="btn secondary small" id="qrCancelBtn">取消登录</button></div>';
+  const container = $("cloudContent");
+  if (container && !holder) container.parentNode.insertBefore(existing, container);
+  const cancel = $("qrCancelBtn");
+  if (cancel) cancel.addEventListener("click", async () => {
+    try { await api("/api/cloud/login/cancel", { method: "POST", body: {} }); toast("已取消登录"); refreshState(); } catch (error) { toast(error.message, true); }
+  });
+}
+
+async function handleCloudAction(action, providerId, button) {
+  if (action === "qr") {
+    try {
+      button.disabled = true;
+      const result = await api("/api/cloud/login/start", { method: "POST", body: { provider: providerId } });
+      toast("已在电视上显示二维码，请用对应 App 扫描电视屏幕");
+      refreshState();
+    } catch (error) {
+      toast(error.message, true);
+      button.disabled = false;
+    }
+  } else if (action === "clear") {
+    if (!confirm("确定退出这个网盘账号吗？所有猫源里的登录状态都会一起清除。")) return;
+    try {
+      toast("正在退出…");
+      await api("/api/cloud/clear", { method: "POST", body: { provider: providerId } });
+      toast("已退出并同步到所有猫源");
+      await loadCloud();
+    } catch (error) { toast(error.message, true); }
+  } else if (action === "manual") {
+    openCloudManual(providerId);
+  }
+}
+
+let cloudProvidersCache = [];
+
+function openCloudManual(providerId) {
+  const provider = cloudProvidersCache.find((item) => item.id === providerId);
+  if (!provider) { toast("正在读取网盘信息，请稍后重试", true); loadCloud(); return; }
+  const secondary = provider.usesSecondary
+    ? '<label class="field"><span>' + esc(provider.secondaryTitle) + '</span>' +
+      (provider.isAccountForm
+        ? '<input type="password" id="cloudSecond" autocomplete="off">'
+        : '<textarea id="cloudSecond" placeholder="可选"></textarea>') + '</label>'
+    : '';
+  const primaryField = provider.isAccountForm
+    ? '<input type="text" id="cloudFirst" autocapitalize="off" autocorrect="off">'
+    : '<textarea id="cloudFirst" placeholder="粘贴完整 Cookie' + (provider.id === "guangya" ? " JSON" : "") + '" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>';
+  openModal(
+    '<h3>' + esc(provider.manualTitle) + ' · ' + esc(provider.title) + '</h3>' +
+    '<div class="subtitle">' + esc(provider.manualDescription) + '</div>' +
+    '<label class="field"><span>' + esc(provider.primaryTitle) + '</span>' + primaryField + '</label>' +
+    secondary +
+    '<div class="actions"><button class="btn" id="cloudManualSave">保存并登录</button><button class="btn secondary" id="cloudManualCancel">取消</button></div>' +
+    '<div id="cloudManualStatus" class="tiny" style="margin-top:8px"></div>'
+  );
+  $("cloudManualCancel").addEventListener("click", closeModal);
+  $("cloudManualSave").addEventListener("click", async () => {
+    const save = $("cloudManualSave");
+    save.disabled = true;
+    save.innerHTML = '<span class="spinner"></span> 正在保存…';
+    try {
+      await api("/api/cloud/manual", { method: "POST", body: {
+        provider: providerId,
+        primary: $("cloudFirst").value,
+        secondary: $("cloudSecond") ? $("cloudSecond").value : ""
+      }});
+      closeModal();
+      toast(provider.title + " 登录信息已保存并同步到所有猫源");
+      await loadCloud();
+    } catch (error) {
+      const status = $("cloudManualStatus");
+      if (status) status.textContent = error.message;
+      toast(error.message, true);
+      save.disabled = false;
+      save.textContent = "保存并登录";
+    }
+  });
+}
+
+// MARK: Settings
+
+function renderSettingsSummary(state) {
+  const status = $("tmdbStatus");
+  if (status) {
+    status.textContent = state.tmdbConfigured ? (state.tmdbSaved ? "已配置（本机填写的 Key）" : "已配置（内置 Key）") : "未配置，详情页将使用站点自带的海报与简介";
+  }
+  const active = $("activeSummary");
+  if (active) {
+    if (state.session && state.session.connected) {
+      active.textContent = state.session.libraryName + " · " + state.session.selectedSiteName + " · " + (state.session.itemCount || 0) + " 个条目";
+    } else if (state.isActivating) {
+      active.textContent = "正在连接 " + ((state.session && state.session.libraryName) || "媒体库") + "…";
+    } else if (state.activationError) {
+      active.textContent = state.activationError.title + "：" + state.activationError.message;
+    } else {
+      active.textContent = "还没有可用的媒体库";
+    }
+  }
+}
+
+$("tmdbSaveBtn").addEventListener("click", async () => {
+  const key = $("tmdbInput").value.trim();
+  if (!key) { toast("请输入 TMDB API Key", true); return; }
+  try {
+    toast("正在保存…");
+    const result = await api("/api/tmdb", { method: "POST", body: { key } });
+    currentState = result.state;
+    $("tmdbInput").value = "";
+    renderState(result.state);
+    toast("TMDB API Key 已保存");
+  } catch (error) { toast(error.message, true); }
+});
+$("tmdbClearBtn").addEventListener("click", async () => {
+  if (!confirm("确定清除 Apple TV 上的 TMDB API Key 吗？")) return;
+  try {
+    const result = await api("/api/tmdb", { method: "POST", body: {} });
+    currentState = result.state;
+    renderState(result.state);
+    toast("已清除 TMDB API Key");
+  } catch (error) { toast(error.message, true); }
+});
+$("refreshActiveBtn").addEventListener("click", async () => {
+  try {
+    toast("正在刷新当前站点…");
+    const result = await api("/api/refresh", { method: "POST", body: {} });
+    currentState = result.state;
+    renderState(result.state);
+    toast("刷新完成");
+  } catch (error) { toast(error.message, true); }
+});
+$("refreshStateBtn").addEventListener("click", async () => {
+  await refreshState({ quiet: false });
+  toast("已刷新状态");
+});
+
+let diagnosticsOpen = false;
+async function refreshDiagnosticsIfOpen(force = false) {
+  if (!diagnosticsOpen && !force) return;
+  diagnosticsOpen = true;
+  $("diagWrap").classList.remove("hidden");
+  $("diagToggleBtn").textContent = "收起";
+  try {
+    const data = await api("/api/diagnostics");
+    $("diagText").textContent = data.text || "暂无日志";
+  } catch (error) {
+    $("diagText").textContent = error.message;
+  }
+}
+$("diagToggleBtn").addEventListener("click", async () => {
+  if (diagnosticsOpen) {
+    diagnosticsOpen = false;
+    $("diagWrap").classList.add("hidden");
+    $("diagToggleBtn").textContent = "查看";
+  } else {
+    await refreshDiagnosticsIfOpen(true);
+  }
+});
+$("diagRefreshBtn").addEventListener("click", () => refreshDiagnosticsIfOpen(true));
+$("diagClearBtn").addEventListener("click", async () => {
+  if (!confirm("确定清空电视上的诊断日志吗？")) return;
+  try {
+    await api("/api/diagnostics/clear", { method: "POST", body: {} });
+    $("diagText").textContent = "暂无日志";
+    toast("已清空诊断日志");
+  } catch (error) { toast(error.message, true); }
+});
+
+// MARK: Boot
+
+refreshState();
+setInterval(() => {
+  if (document.visibilityState === "visible") refreshState({ quiet: true });
+}, 2500);
+</script>
+</body>
+</html>
