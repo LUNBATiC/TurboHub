@@ -248,18 +248,27 @@ $("modalBackdrop").addEventListener("click", (event) => {
 });
 
 async function api(path, options = {}) {
-  const opts = Object.assign({}, options);
-  opts.headers = Object.assign({ "x-pair-token": TOKEN }, options.headers || {});
+  const { timeoutMs = 20000, ...init } = options;
+  const opts = Object.assign({}, init);
+  opts.headers = Object.assign({ "x-pair-token": TOKEN }, init.headers || {});
   if (opts.body && typeof opts.body !== "string") {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(opts.body);
   }
   const joiner = path.includes("?") ? "&" : "?";
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  opts.signal = controller.signal;
   let response;
   try {
     response = await fetch(path + joiner + "t=" + encodeURIComponent(TOKEN), opts);
   } catch (error) {
+    if (error && error.name === "AbortError") {
+      throw new Error("请求超时：请确认 Apple TV 保持唤醒（可用遥控器按一下），并与手机连接同一 Wi-Fi");
+    }
     throw new Error("无法连接 Apple TV，请确认手机和电视在同一个 Wi-Fi");
+  } finally {
+    clearTimeout(timer);
   }
   let data = null;
   try { data = await response.json(); } catch (_) { data = null; }
@@ -357,7 +366,7 @@ function renderSession(state) {
       select.addEventListener("change", async () => {
         try {
           toast("正在切换到 " + select.options[select.selectedIndex].text + "…");
-          const result = await api("/api/selectSite", { method: "POST", body: { key: select.value } });
+          const result = await api("/api/selectSite", { method: "POST", timeoutMs: 90000, body: { key: select.value } });
           currentState = result.state;
           renderState(result.state);
           toast("已切换站点");
@@ -407,17 +416,17 @@ async function handleLibraryAction(action, id, name) {
   try {
     if (action === "activate") {
       toast("正在连接…");
-      const result = await api("/api/activate", { method: "POST", body: { id } });
+      const result = await api("/api/activate", { method: "POST", timeoutMs: 120000, body: { id } });
       currentState = result.state; renderState(result.state);
       toast("已切换当前媒体库");
     } else if (action === "refresh") {
       toast("正在刷新当前站点…");
-      const result = await api("/api/refresh", { method: "POST", body: {} });
+      const result = await api("/api/refresh", { method: "POST", timeoutMs: 90000, body: {} });
       currentState = result.state; renderState(result.state);
       toast("刷新完成");
     } else if (action === "delete") {
       if (!confirm("确定删除来源“" + name + "”吗？本机保存的脚本与配置也会一起移除。")) return;
-      const result = await api("/api/delete", { method: "POST", body: { id } });
+      const result = await api("/api/delete", { method: "POST", timeoutMs: 120000, body: { id } });
       currentState = result.state; renderState(result.state);
       toast("已删除来源");
     } else if (action === "edit") {
@@ -459,9 +468,9 @@ async function startInspect() {
   const button = $("inspectBtn");
   button.disabled = true;
   button.innerHTML = '<span class="spinner"></span> 正在检测…';
-  $("inspectResult").innerHTML = '<div class="card"><span class="spinner"></span> 正在读取校验值并下载 index.js；猫源脚本可能有几 MB，请稍候…</div>';
+  $("inspectResult").innerHTML = '<div class="card"><span class="spinner"></span> 正在读取校验值并下载 index.js；猫源脚本可能有几 MB，请稍候。若等待过久，请确认 Apple TV 没有休眠…</div>';
   try {
-    const data = await api("/api/inspect", { method: "POST", body: { input, mode: $("inspectMode").value } });
+    const data = await api("/api/inspect", { method: "POST", body: { input, mode: $("inspectMode").value }, timeoutMs: 180000 });
     inspectData = data;
     renderInspect(data);
   } catch (error) {
@@ -554,7 +563,7 @@ async function confirmAdd() {
   button.disabled = true;
   button.innerHTML = '<span class="spinner"></span> 正在保存并连接…';
   try {
-    const result = await api("/api/add", { method: "POST", body: {
+    const result = await api("/api/add", { method: "POST", timeoutMs: 180000, body: {
       pendingId: inspectData.pendingId,
       name: ($("addName") && $("addName").value) || "",
       emoji: ($("addEmoji") && $("addEmoji").value) || "",
@@ -595,7 +604,7 @@ async function loadCloud() {
     holder.insertAdjacentHTML("afterbegin", '<div class="card" id="cloudLoading"><span class="spinner"></span> 正在读取网盘账号状态…</div>');
   }
   try {
-    const data = await api("/api/cloud");
+    const data = await api("/api/cloud", { timeoutMs: 120000 });
     renderCloud(data);
     if (currentState && currentState.cloudRevision != null) lastCloudRevision = currentState.cloudRevision;
   } catch (error) {
@@ -682,7 +691,7 @@ async function handleCloudAction(action, providerId, button) {
   if (action === "qr") {
     try {
       button.disabled = true;
-      const result = await api("/api/cloud/login/start", { method: "POST", body: { provider: providerId } });
+      const result = await api("/api/cloud/login/start", { method: "POST", timeoutMs: 60000, body: { provider: providerId } });
       toast("已在电视上显示二维码，请用对应 App 扫描电视屏幕");
       refreshState();
     } catch (error) {
@@ -693,7 +702,7 @@ async function handleCloudAction(action, providerId, button) {
     if (!confirm("确定退出这个网盘账号吗？所有猫源里的登录状态都会一起清除。")) return;
     try {
       toast("正在退出…");
-      await api("/api/cloud/clear", { method: "POST", body: { provider: providerId } });
+      await api("/api/cloud/clear", { method: "POST", timeoutMs: 60000, body: { provider: providerId } });
       toast("已退出并同步到所有猫源");
       await loadCloud();
     } catch (error) { toast(error.message, true); }
@@ -730,7 +739,7 @@ function openCloudManual(providerId) {
     save.disabled = true;
     save.innerHTML = '<span class="spinner"></span> 正在保存…';
     try {
-      await api("/api/cloud/manual", { method: "POST", body: {
+      await api("/api/cloud/manual", { method: "POST", timeoutMs: 60000, body: {
         provider: providerId,
         primary: $("cloudFirst").value,
         secondary: $("cloudSecond") ? $("cloudSecond").value : ""

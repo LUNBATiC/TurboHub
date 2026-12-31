@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum TVAppInfo {
     static var shortVersion: String {
@@ -30,7 +31,11 @@ struct TurboHubTVApp: App {
                 .onOpenURL { url in
                     _ = app.handleCallback(url: url)
                 }
+                .onAppear {
+                    UIApplication.shared.isIdleTimerDisabled = true
+                }
                 .onChange(of: scenePhase) { _, phase in
+                    UIApplication.shared.isIdleTimerDisabled = (phase == .active)
                     if phase != .active {
                         app.syncSharedCredentialsFromActiveProfile()
                     }

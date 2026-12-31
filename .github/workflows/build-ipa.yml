@@ -177,8 +177,8 @@ jobs:
           readme = pathlib.Path('README.md')
           text = readme.read_text()
           text, n_top = re.subn(
-              r'(- \*\*iPhone / iPad（iOS 26\+）\*\*：\*\*\[下载最新 IPA（)v[^ ·]+ · 构建 [0-9]+(）\]\()[^)]+(\)\*\*)',
-              rf'\g<1>v{version} · 构建 {build}\g<3>{url}\g<4>',
+              r'(- \*\*iPhone / iPad（iOS 26\+）\*\*：\*\*\[下载最新 IPA（)v[^ ·]+ · 构建 [0-9]+(）\]\()([^)]+)(\)\*\*)',
+              rf'\g<1>v{version} · 构建 {build}\g<2>{url}\g<4>',
               text,
               count=1,
           )
