@@ -126,11 +126,29 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          TAG="v0.1.0"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" \
-              --target "$GITHUB_SHA" \
-              --title "TurboHub v0.1.0（未签名 IPA）" \
-              --notes "TurboHub 的未签名开发安装包。需要使用自签工具（如 AltStore、Sideloadly、ESign、TrollStore 等）签名后安装；要求 iOS 26.0 或更高版本。应用不提供片源、不内置播放内核，猫源脚本只会在你确认指纹后于本机 Node 运行时中执行。"
+          REMOTE_MAIN=$(git ls-remote origin refs/heads/main | awk '{print $1}')
+          if [ "$REMOTE_MAIN" != "$GITHUB_SHA" ]; then
+            echo "main has advanced to $REMOTE_MAIN; a newer workflow run will publish the release"
+            exit 0
           fi
+          TAG="v0.1.0"
+          STAMP=$(TZ=Asia/Shanghai date "+%Y-%m-%d %H:%M")
+          SHORT=$(git rev-parse --short "$GITHUB_SHA")
+          DIGEST=$(shasum -a 256 build/TurboHub-unsigned.ipa | awk '{print $1}')
+          SIZE=$(du -h build/TurboHub-unsigned.ipa | awk '{print $1}')
+          NOTES=$(cat <<EOF
+          本次构建：${STAMP}（北京时间）· 提交 ${SHORT}
+          文件大小：${SIZE}
+          SHA-256：${DIGEST}
+
+          TurboHub 的未签名开发安装包。需要使用自签工具（如 AltStore、Sideloadly、ESign、TrollStore 等）签名后安装；要求 iOS 26.0 或更高版本。应用不提供片源、不内置播放内核，猫源脚本只会在你确认指纹后于本机 Node 运行时中执行。
+          EOF
+          )
+          # Recreate the rolling release on every build: GitHub shows the release's creation time, so only a fresh
+          # release makes the mobile app display the real build time. The tag follows the commit shipped in the IPA.
+          gh release delete "$TAG" --yes --cleanup-tag >/dev/null 2>&1 || true
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "TurboHub v0.1.0（未签名 IPA）· ${STAMP} 构建" \
+            --notes "$NOTES"
           gh release upload "$TAG" build/TurboHub-unsigned.ipa --clobber
