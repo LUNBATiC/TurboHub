@@ -14,7 +14,7 @@ enum TVQRCodeRenderer {
         let extent = output.extent
         let scale = max(1, side / max(extent.width, extent.height))
         let scaled = output.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        let context = CIContext(options: [.useSoftwareRenderer: false])
+        let context = CIContext()
         guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
         return UIImage(cgImage: cgImage)
     }

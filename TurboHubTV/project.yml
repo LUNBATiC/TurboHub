@@ -15,7 +15,7 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - path: Sources
-      - path: Resources
+      - path: Resources/CompanionPage.html
         buildPhase: resources
       - path: ../TurboHub/SharedCoreExports.swift
       - path: ../TurboHub/App/AppModel.swift

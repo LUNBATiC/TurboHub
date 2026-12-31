@@ -608,14 +608,16 @@ final class TVCompanionServer {
                     "isAccountForm": provider.isAccountForm
                 ]
             }
+            let unsupportedValue: Any = unsupported ? cloudFriendlyMessage(error) : NSNull()
+            let errorValue: Any = unsupported ? NSNull() : readableMessage(error)
             return .jsonObject([
                 "ok": true,
                 "available": true,
                 "runtimeName": runtime.displayName,
                 "credentialName": credentialName,
                 "providers": providers,
-                "unsupported": unsupported ? Any(cloudFriendlyMessage(error)) : Any(NSNull()),
-                "error": unsupported ? Any(NSNull()) : Any(readableMessage(error)),
+                "unsupported": unsupportedValue,
+                "error": errorValue,
                 "configuredCount": 0,
                 "websiteEntry": "/go-website?t=\(token)"
             ])

@@ -60,6 +60,7 @@ jobs:
         run: |
           set -e
           rm -rf build/TVDerivedData
+          set +e
           xcodebuild \
             -project TurboHubTV/TurboHubTV.xcodeproj \
             -scheme TurboHubTV \
@@ -69,7 +70,15 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build
+            build 2>&1 | tee build/tvos-build.log
+          STATUS=${PIPESTATUS[0]}
+          set -e
+          if [ "$STATUS" -ne 0 ]; then
+            echo "===== TVOS_COMPILER_DIAGNOSTICS_BEGIN ====="
+            grep -E "error:|fatal error|BUILD FAILED|The following build commands failed|warning: .*Swift" build/tvos-build.log | tail -160 || true
+            echo "===== TVOS_COMPILER_DIAGNOSTICS_END ====="
+            exit "$STATUS"
+          fi
 
       - name: Package tvOS app
         run: |
