@@ -32,7 +32,7 @@
 - 这是**未签名** tvOS 开发包（IPA 结构：`Payload/TurboHub.app`），需要用支持 tvOS 的签名工具或 Xcode 使用 Apple 开发者签名安装到已注册的 Apple TV。
 - 系统要求：tvOS 26.0 或更高版本。
 - 文件也在仓库根目录：`TurboHubTV-unsigned.ipa`。
-- **tvOS SHA-256**：`b2457724a1b6b5e46190f2c8a347ca7a28c7f4258d2e63f8e2b634a12316c564`
+- **tvOS SHA-256**：`6a62b0930ab10891d966c467e0ef36344b305c78a6091580380fa65fc0255711`
 - GitHub Actions 的 “Build unsigned tvOS app” 会在每次 tvOS 相关变更后重新构建，并自动更新这里的大小与 SHA-256；同一版本的未签名 IPA 也会作为 `TurboHubTV-unsigned-ipa` 工件上传到 Actions 运行页。
 
 ## 已实现功能
