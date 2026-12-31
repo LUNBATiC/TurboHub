@@ -1,8 +1,8 @@
 # TurboHub
 
-原生 iOS（SwiftUI）猫源与 Open 服务媒体中枢：校验并运行你信任的猫源脚本，浏览站点分类、搜索、查看详情与选集，再交给外部播放器。**不内置播放内核，不提供任何片源。**
+原生 iOS / tvOS（SwiftUI）猫源与 Open 服务媒体中枢：校验并运行你信任的猫源脚本，浏览站点分类、搜索、查看详情与选集，再交给外部播放器。**不内置播放内核，不提供任何片源。**
 
-界面为中文，深色模糊背景 + 圆角分组 + 琥珀强调色，交互与板块参考 Momo 的整体布局。
+界面为中文，深色模糊背景 + 圆角分组 + 琥珀强调色，交互与板块参考 Momo 的整体布局。Apple TV 版本额外提供**手机扫码配对**：添加来源、确认脚本指纹、登录网盘与填写 TMDB Key 都在手机上完成。
 
 ## 下载安装包
 
@@ -15,6 +15,7 @@
 - 当前仓库根目录的 IPA 已包含播放交接修复；GitHub Actions 会在每次代码变更后重新构建并自动更新这里的大小与 SHA-256。
 - [Releases 页面](https://github.com/LUNBATiC/TurboHub/releases)同样是每次构建后重建的发行版，标题里的时间是本次构建时间（北京时间），说明里带文件大小与 SHA-256，方便确认是不是最新一版。
 - 也可以直接在 FreeMilk 里点 **Run** 在云模拟器中运行；GitHub Releases 的自动构建发布由 Actions 生成。
+- **Apple TV（tvOS）版**：`TurboHubTV/` 是独立的 tvOS 应用；GitHub Actions 的 “Build unsigned tvOS app” 会在相关变更后构建未签名 `.app.zip` 工件（`TurboHubTV-unsigned-app`），可在 Actions 运行页下载。真机安装需要 Apple 开发者签名后通过 Xcode 或 TestFlight 安装。
 
 ## 已实现功能
 
@@ -36,6 +37,11 @@
 - **影片元数据**：在“设置 → 影片元数据”填写 TMDB API Key（保存在本机钥匙串，不上传），详情页即优先使用中文片名、标题 Logo、背景图、评分、简介、演职员与每集资料；未匹配时回退站点海报。详情页可「匹配 TMDB / 更换匹配」手动指定条目，「恢复自动匹配」清除该条覆盖（保存在本机 `TMDB/matches.json`）。
 - **源设置中心**：猫源运行时可在应用内打开 `http://127.0.0.1:<port>/website`，登录夸克、115、百度等网盘账号后再回来播放；网盘账号中心会优先选择实现了 `/website/api/credentials` 的猫源，未实现的猫源会明确提示改用其设置中心，而不是抛出 404。
 - **诊断**：可读的连接步骤、超时、重试、HTTP 状态与错误详情，以及可复制的诊断日志。
+- **Apple TV 大屏版与手机扫码配对**
+  - 首次启动与设置页显示配对二维码；手机与 Apple TV 连接同一 Wi-Fi 后扫码打开由电视本机提供的配置页（局域网 HTTP + 随机配对令牌），无需在电视上用遥控器输入长链接或 Cookie。
+  - 手机端可以添加 / 编辑 / 切换 / 删除猫源与 Open 服务、确认 CatPaw 脚本 MD5 / SHA-256 指纹、登录网盘（在电视上显示扫码二维码或直接填写 Cookie / Token / 账号密码）、打开猫源自带设置中心（由电视本机反向代理到手机浏览器）、填写 TMDB API Key，以及查看和清空诊断日志。
+  - tvOS 首页为 10 英尺海报网格与分类，支持切换站点、搜索、详情、线路与选集（按集数排序并隐藏字幕附属文件），播放交由 Infuse / SenPlayer / Rex。Apple TV 没有 WebKit 与粘贴板，因此源设置中心、Cookie 和来源链接输入统一放在手机页面完成。
+  - 电视上的外部播放器可用性取决于对应 Apple TV 应用是否注册 URL Scheme；交接前会检测并显示安装状态，失败时给出可读提示。
 
 ## 架构
 
@@ -43,6 +49,7 @@
 | --- | --- | --- |
 | 纯 Swift 核心 | `Packages/SharedCore` | 来源识别、MD5 / SHA-256、ZIP 读取（存储 + Deflate，无第三方包）、Open 协议解析、分页/筛选/详情/线路/播放响应、媒体库与观看记录模型、名称解析、诊断模型；不依赖 SwiftUI 或 UIKit |
 | 平台 UI | `TurboHub/App`、`TurboHub/Features` | 连接媒体库、来源面板、首页、搜索、详情、选集、设置、诊断、关于；外部播放期间的后台音频保活 |
+| Apple TV 版 | `TurboHubTV/` | 独立 tvOS 应用：大屏首页 / 详情 / 选集 / 设置；局域网手机配对服务（`TVCompanionServer` + `CompanionPage.html`）、网盘账号 TV 扫码登录、源设置中心反向代理；复用 `SharedCore`、`NodeMobileRuntime` 与 iOS 的会话 / 媒体代理 / 外部跳转模块 |
 | 脚本运行环境 | `TurboHub/ScriptRuntime` + `Packages/NodeMobileRuntime` | 内嵌 Node 26（无 JIT）运行已确认信任的 CatPaw `index.js`；对 UI 只暴露 `SourceTransport` 接口，带控制端口鉴权与重连；同进程提供本机媒体代理（请求头注入、Range/HEAD、重定向、HLS 改写） |
 | 外部跳转适配 | `TurboHub/ExternalPlayers` | Infuse、SenPlayer 的 URL Scheme 构造与回调解析；Rex 桥接模块的载荷编码与 `rex://module-callback` 交接（模块源码在 `TurboHub/Resources/TurboHubBridge.js`） |
 
@@ -72,6 +79,21 @@ mkdir -p Payload
 cp -R build/DerivedData/Build/Products/Release-iphoneos/TurboHub.app Payload/
 zip -qry TurboHub-unsigned.ipa Payload
 ```
+
+### Apple TV（tvOS）
+
+tvOS 工程由 `TurboHubTV/project.yml` 通过 XcodeGen 生成（生成的 `TurboHubTV.xcodeproj` 不提交到仓库，GitHub Actions 每次构建都会重新生成）：
+
+```sh
+brew install xcodegen
+cd TurboHubTV && xcodegen generate && cd ..
+
+xcodebuild -project TurboHubTV/TurboHubTV.xcodeproj -scheme TurboHubTV \
+  -configuration Debug -sdk appletvos -derivedDataPath build/TVDerivedData \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+```
+
+构建产物为 `build/TVDerivedData/Build/Products/Debug-appletvos/TurboHub.app`。tvOS 部署目标为 26.0；工程复用 `Packages/SharedCore`、`Packages/NodeMobileRuntime` 以及 `TurboHub/` 中的会话、媒体代理、凭证同步与外部跳转源码。
 
 ### SharedCore 测试
 

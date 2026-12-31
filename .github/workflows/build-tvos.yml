@@ -40,6 +40,21 @@ jobs:
           fi
           xcodebuild -version
 
+      - name: Check phone companion page script
+        run: |
+          set -e
+          python3 - <<'PY'
+          import pathlib
+          import re
+          html = pathlib.Path("TurboHubTV/Resources/CompanionPage.html").read_text()
+          scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
+          assert len(scripts) == 1, f"expected one inline script, got {len(scripts)}"
+          assert "__PAIR_TOKEN__" in html
+          pathlib.Path("build").mkdir(exist_ok=True)
+          pathlib.Path("build/companion-page.js").write_text("\n".join(scripts))
+          PY
+          node --check build/companion-page.js
+
       - name: Generate tvOS Xcode project
         run: |
           set -e

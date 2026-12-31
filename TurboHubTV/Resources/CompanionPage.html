@@ -290,7 +290,6 @@ document.querySelectorAll("nav button").forEach((button) => {
 async function refreshState(options = {}) {
   try {
     const data = await api("/api/state");
-    const previous = currentState;
     currentState = data;
     renderState(data);
     const qrActive = !!(data.qrLogin && data.qrLogin.active);
@@ -300,9 +299,6 @@ async function refreshState(options = {}) {
     }
     lastQRActive = qrActive;
     if (activeTab === "cloud" && !options.quiet) renderQRBanner(data);
-    if (activeTab === "cloud" && (previous && previous.cloudRevision !== data.cloudRevision)) {
-      loadCloud();
-    }
   } catch (error) {
     $("tvDot").classList.add("off");
     $("tvAddress").textContent = "与电视的连接中断";
