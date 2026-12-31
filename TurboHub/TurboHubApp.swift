@@ -8,6 +8,7 @@ import SwiftUI
 @main
 struct TurboHubApp: App {
     @State private var app = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -17,6 +18,11 @@ struct TurboHubApp: App {
                 .tint(Color.thAccent)
                 .onOpenURL { url in
                     _ = app.handleCallback(url: url)
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase != .active {
+                        app.syncSharedCredentialsFromActiveProfile()
+                    }
                 }
         }
     }

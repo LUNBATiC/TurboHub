@@ -17,6 +17,7 @@ enum AppRoute: Hashable {
     case diagnostics
     case about
     case history
+    case cloudAccounts
     case detail(MediaRoute)
     case webCenter(URL)
 }
@@ -38,6 +39,38 @@ enum PlayerLaunchOutcome {
     case failure(String)
 }
 
+struct PlayerHandoffItem {
+    var episode: Episode
+    var mediaURL: String
+    var sourceURL: String
+    var filename: String
+    var optionName: String?
+    var startPosition: Double?
+    var subtitleURL: String? = nil
+}
+
+private struct PendingPlaybackEntry {
+    let handoffURL: String
+    let entry: PlaybackHistoryEntry
+}
+
+struct CloudLoginTask: Identifiable {
+    let id = UUID()
+    let provider: String
+    let taskId: String
+    let message: String
+    let qrImageDataURL: String?
+    let qrURL: String?
+}
+
+struct CloudLoginPollResult {
+    let terminal: Bool
+    let status: String
+    let message: String
+
+    var succeeded: Bool { terminal && status.lowercased() == "success" }
+}
+
 @MainActor
 @Observable
 final class AppModel {
@@ -55,6 +88,9 @@ final class AppModel {
     var isActivating = false
     var activationError: SourceFailure?
     var didBootstrap = false
+
+    @ObservationIgnored private var pendingPlayback: [String: [PendingPlaybackEntry]] = [:]
+    @ObservationIgnored private var pendingPlaybackOrder: [String] = []
 
     private static let activeLibraryKey = "TurboHub.activeLibraryID"
 
@@ -149,6 +185,7 @@ final class AppModel {
         guard !didBootstrap else { return }
         didBootstrap = true
         guard session == nil else { return }
+        SharedCredentialStore.migrateIfNeeded(rootURL: repository.rootURL, libraries: libraries)
         if let id = activeLibraryID {
             await activateLibrary(id: id)
         }
@@ -165,6 +202,10 @@ final class AppModel {
 
     func activateLibrary(id: UUID) async {
         guard let library = libraries.first(where: { $0.id == id }) else { return }
+        if session?.library.kind == .catPaw {
+            syncSharedCredentialsFromActiveProfile()
+        }
+        SharedCredentialStore.migrateIfNeeded(rootURL: repository.rootURL, libraries: libraries)
         activeLibraryID = id
         persistActiveLibrary(id)
         isActivating = true
@@ -227,6 +268,8 @@ final class AppModel {
             guard let bundle = repository.loadBundle(for: library.id) else {
                 throw SourceFailure(kind: .script, title: "找不到本地脚本", message: "这个媒体库的 index.js 已不在本地，请重新校验脚本或删除后重新添加", retryable: false)
             }
+            SharedCredentialStore.migrateIfNeeded(rootURL: repository.rootURL, libraries: libraries)
+            SharedCredentialStore.applyShared(rootURL: repository.rootURL, libraryID: library.id)
             let scriptURL = repository.scriptURL(for: library.id)
             let configURL = repository.configURL(for: library.id)
             let hasConfig = bundle.configData != nil && FileManager.default.fileExists(atPath: configURL.path)
@@ -544,6 +587,10 @@ final class AppModel {
         guard let index = libraries.firstIndex(where: { $0.id == id }) else { return }
         let removed = libraries[index]
         let wasActive = activeLibraryID == id
+        if removed.kind == .catPaw {
+            let others = libraries.filter { $0.kind == .catPaw && $0.id != id }.map(\.id)
+            SharedCredentialStore.capture(rootURL: repository.rootURL, libraryID: id, otherLibraryIDs: others)
+        }
         libraries.remove(at: index)
         repository.removeLibraryFiles(for: id)
         history.removeAll { $0.libraryID == id }
@@ -702,15 +749,11 @@ final class AppModel {
 
     func launchPlayer(
         player: ExternalPlayerID,
-        mediaURL: String,
-        sourceURL: String? = nil,
-        filename: String? = nil,
-        optionName: String?,
+        queue: [PlayerHandoffItem],
         route: MediaRoute,
-        line: PlayLine,
-        episode: Episode,
-        startPosition: Double?
+        line: PlayLine
     ) async -> PlayerLaunchOutcome {
+        guard let first = queue.first else { return .failure("没有可播放的剧集") }
         guard let session else { return .failure("当前没有已连接的媒体库") }
         guard let site = session.sites.first(where: { $0.key == route.siteKey }) ?? session.selectedSite else {
             return .failure("找不到条目所属的站点，请返回后重试")
@@ -720,12 +763,16 @@ final class AppModel {
         }
         let requestID = UUID()
         let callbackBase = ExternalPlayerAdapter.callbackURLs(requestID: requestID, player: player)
-        let fallbackFilename = "\(route.item.title) - \(episode.name)"
-        let resolvedFilename = (filename?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? filename! : fallbackFilename
+        let launchItems = queue.enumerated().map { index, item in
+            PlayerLaunchItem(
+                mediaURL: item.mediaURL,
+                filename: item.filename,
+                startPosition: index == 0 ? item.startPosition : nil,
+                subtitleURL: player == .infuse ? item.subtitleURL : nil
+            )
+        }
         let request = PlayerLaunchRequest(
-            mediaURL: mediaURL,
-            filename: resolvedFilename,
-            startPosition: startPosition,
+            items: launchItems,
             requestID: requestID,
             callbackBase: callbackBase
         )
@@ -741,34 +788,57 @@ final class AppModel {
             log(.error, stage: "外部播放", message: "无法打开 \(player.displayName)", detail: messageForOpenFailure(player))
             return .failure(messageForOpenFailure(player))
         }
-        let recordedURL = sourceURL ?? mediaURL
-        let entry = makeHistoryEntry(
-            session: session,
-            site: site,
-            route: route,
-            line: line,
-            episode: episode,
-            mediaURL: recordedURL,
-            optionName: optionName,
-            playerID: player.rawValue,
-            playerName: player.displayName,
-            requestID: requestID.uuidString
-        )
-        upsertHistory(entry)
-        let sourceHost = URL(string: recordedURL)?.host ?? "本地/相对地址"
+        let templates = queue.map { item in
+            makeHistoryEntry(
+                session: session,
+                site: site,
+                route: route,
+                line: line,
+                episode: item.episode,
+                mediaURL: item.sourceURL,
+                optionName: item.optionName,
+                playerID: player.rawValue,
+                playerName: player.displayName,
+                requestID: requestID.uuidString
+            )
+        }
+        let firstEntry = upsertHistory(templates[0])
+        let pendingEntries = queue.enumerated().map { index, item in
+            PendingPlaybackEntry(handoffURL: item.mediaURL, entry: index == 0 ? firstEntry : templates[index])
+        }
+        storePendingPlayback(requestID: requestID, entries: pendingEntries)
+        let sourceHost = URL(string: first.sourceURL)?.host ?? "本地/相对地址"
         var detailParts = [
             route.item.title,
-            episode.name,
+            first.episode.name,
             line.name,
             "来源 \(sourceHost)",
-            "本机代理 \(URL(string: mediaURL)?.host ?? "127.0.0.1")"
+            "本机代理 \(URL(string: first.mediaURL)?.host ?? "127.0.0.1")"
         ]
+        if queue.count > 1 {
+            detailParts.append("连播 \(queue.count) 集")
+        }
         if !keepAliveOK, let message = PlaybackKeepAlive.shared.lastMessage {
             detailParts.append(message)
         }
-        detailParts.append(player.supportsProgressCallback ? "等待回调进度" : "该播放器不回传进度")
+        if player == .infuse {
+            detailParts.append("等待回调进度")
+        } else {
+            detailParts.append("已附带回调参数，若返回 position 则记录")
+        }
         log(.success, stage: "外部播放", message: "已交给 \(player.displayName)", detail: detailParts.joined(separator: " · "))
         return .success
+    }
+
+    private func storePendingPlayback(requestID: UUID, entries: [PendingPlaybackEntry]) {
+        let key = requestID.uuidString
+        pendingPlayback[key] = entries
+        pendingPlaybackOrder.removeAll { $0 == key }
+        pendingPlaybackOrder.append(key)
+        while pendingPlaybackOrder.count > 6 {
+            let oldest = pendingPlaybackOrder.removeFirst()
+            pendingPlayback.removeValue(forKey: oldest)
+        }
     }
 
     /// Creates a TurboHub-owned loopback URL that proxies the resolved media URL through the embedded Node host,
@@ -819,20 +889,51 @@ final class AppModel {
             log(.warning, stage: "回调", message: "收到缺少 request-id 的播放回调", detail: url.absoluteString)
             return true
         }
-        guard let index = history.firstIndex(where: { $0.requestID == requestID.uuidString }) else {
-            log(.warning, stage: "回调", message: "收到未匹配的播放回调", detail: "\(playerName) · \(requestID.uuidString)")
+        let key = requestID.uuidString
+        let pending = pendingPlayback.removeValue(forKey: key)
+        pendingPlaybackOrder.removeAll { $0 == key }
+
+        var targetEntry: PlaybackHistoryEntry?
+        if let pending {
+            if let lastPlayed = event.lastPlayedURL,
+               let matched = pending.first(where: { Self.mediaURLsMatch($0.handoffURL, lastPlayed) }) {
+                targetEntry = matched.entry
+            } else if pending.count == 1 {
+                targetEntry = pending[0].entry
+            } else if event.lastPlayedURL != nil {
+                log(.warning, stage: "回调", message: "连播回调没有匹配到具体剧集，按首集处理", detail: "\(playerName) · \(event.lastPlayedURL ?? "")")
+            }
+        }
+        if targetEntry == nil, let index = history.firstIndex(where: { $0.requestID == key }) {
+            targetEntry = history[index]
+        }
+        guard let template = targetEntry else {
+            log(.warning, stage: "回调", message: "收到未匹配的播放回调", detail: "\(playerName) · \(key)")
             return true
         }
-        var entry = history[index]
+        let existingIndex = history.firstIndex(where: {
+            $0.libraryID == template.libraryID && $0.siteKey == template.siteKey &&
+                $0.itemID == template.itemID && $0.lineFlag == template.lineFlag &&
+                $0.episodeID == template.episodeID
+        })
         switch event.kind {
         case .success:
             if let position = event.position {
+                var entry = existingIndex.map { history[$0] } ?? template
                 entry.progressSeconds = max(0, position)
                 if let duration = event.duration { entry.durationSeconds = duration }
                 entry.completed = event.finished
                 entry.progressSource = playerName
                 entry.progressUpdatedAt = Date()
-                history[index] = entry
+                entry.playedAt = Date()
+                if let existingIndex {
+                    history[existingIndex] = entry
+                } else {
+                    history.insert(entry, at: 0)
+                    if history.count > 80 {
+                        history.removeLast(history.count - 80)
+                    }
+                }
                 try? repository.saveHistory(history)
                 let text = formattedTime(position)
                 var detailParts = ["position=\(Int(position))s", "source=\(playerName)"]
@@ -845,17 +946,29 @@ final class AppModel {
                     showBanner("已记录播放进度 \(text)：\(entry.episodeName)（\(playerName)）", kind: .success)
                 }
             } else {
-                log(.info, stage: "回调", message: "收到 \(playerName) 的返回回调，但接口没有提供播放位置", detail: "不写入进度 · request-id=\(requestID.uuidString)")
+                log(.info, stage: "回调", message: "收到 \(playerName) 的返回回调，但接口没有提供播放位置", detail: "不写入进度 · request-id=\(key)")
                 showBanner("已从 \(playerName) 返回（未回传播放进度）", kind: .info)
             }
         case .error:
             let message = event.errorMessage ?? "播放器报告播放失败"
-            log(.error, stage: "回调", message: "\(playerName) 报告播放失败", detail: "\(message) · request-id=\(requestID.uuidString)")
+            log(.error, stage: "回调", message: "\(playerName) 报告播放失败", detail: "\(message) · request-id=\(key)")
             showBanner("\(playerName) 播放失败：\(message)", kind: .error)
         case .cancel:
-            log(.info, stage: "回调", message: "\(playerName) 取消了播放", detail: "request-id=\(requestID.uuidString)")
+            log(.info, stage: "回调", message: "\(playerName) 取消了播放", detail: "request-id=\(key)")
         }
         return true
+    }
+
+    private static func mediaURLsMatch(_ lhs: String, _ rhs: String) -> Bool {
+        let left = lhs.trimmingCharacters(in: .whitespacesAndNewlines)
+        let right = rhs.trimmingCharacters(in: .whitespacesAndNewlines)
+        if left == right { return true }
+        if let decodedLeft = left.removingPercentEncoding,
+           let decodedRight = right.removingPercentEncoding,
+           decodedLeft == decodedRight {
+            return true
+        }
+        return false
     }
 
     private func formattedTime(_ seconds: Double) -> String {
@@ -885,6 +998,164 @@ final class AppModel {
         } else {
             showBanner("这个条目所属的站点已不在当前配置里", kind: .error)
         }
+    }
+
+    // MARK: - Cloud accounts
+
+    private var cloudRuntimeLibraries: [MediaLibrary] {
+        libraries.filter { $0.kind == .catPaw && repository.loadBundle(for: $0.id) != nil }
+    }
+
+    func cloudRuntimeLibrary() -> MediaLibrary? {
+        if let current = session?.library, current.kind == .catPaw, repository.loadBundle(for: current.id) != nil {
+            return current
+        }
+        if let active = activeLibrary, active.kind == .catPaw, repository.loadBundle(for: active.id) != nil {
+            return active
+        }
+        return cloudRuntimeLibraries.first
+    }
+
+    var cloudRuntimeLibraryName: String? { cloudRuntimeLibrary()?.displayName }
+
+    func syncSharedCredentialsFromActiveProfile() {
+        if let session, session.library.kind == .catPaw {
+            syncSharedCredentials(from: session.libraryID)
+        } else if let library = cloudRuntimeLibrary() {
+            syncSharedCredentials(from: library.id)
+        }
+    }
+
+    func cloudRuntimeWebsiteURL() async -> URL? {
+        guard cloudRuntimeLibrary() != nil else { return nil }
+        let port = await NodeHostClient.shared.runningBundlePort()
+        guard port > 0 else { return nil }
+        return URL(string: "http://127.0.0.1:\(port)/website")
+    }
+
+    private func syncSharedCredentials(from libraryID: UUID) {
+        guard libraries.contains(where: { $0.id == libraryID && $0.kind == .catPaw }) else { return }
+        let others = libraries.filter { $0.kind == .catPaw && $0.id != libraryID }.map(\.id)
+        SharedCredentialStore.capture(rootURL: repository.rootURL, libraryID: libraryID, otherLibraryIDs: others)
+    }
+
+    private func cloudBundleContext(for library: MediaLibrary) throws -> (script: String, config: String?, profile: String) {
+        guard repository.loadBundle(for: library.id) != nil else {
+            throw SourceFailure(kind: .script, title: "找不到猫源脚本", message: "请先添加或重新连接一个猫源订阅")
+        }
+        let scriptURL = repository.scriptURL(for: library.id)
+        let configURL = repository.configURL(for: library.id)
+        let hasConfig = FileManager.default.fileExists(atPath: configURL.path)
+        let profileURL = repository.nodeProfileDirectory(for: library.id)
+        try? FileManager.default.createDirectory(at: profileURL, withIntermediateDirectories: true)
+        return (scriptURL.path, hasConfig ? configURL.path : nil, profileURL.path)
+    }
+
+    private func cloudWebRequest(method: String, path: String, body: JSONValue? = nil, timeout: TimeInterval = 25, syncAfter: Bool = false) async throws -> JSONValue {
+        guard let library = cloudRuntimeLibrary() else {
+            throw SourceFailure(kind: .notConfigured, title: "还没有猫源订阅", message: "先添加一个猫源订阅；网盘账号中心会借用它的运行环境登录，并自动同步到之后添加的每个猫源。")
+        }
+        if let current = session?.library, current.kind == .catPaw, current.id != library.id {
+            syncSharedCredentials(from: current.id)
+        }
+        if session?.libraryID != library.id {
+            SharedCredentialStore.migrateIfNeeded(rootURL: repository.rootURL, libraries: libraries)
+            SharedCredentialStore.applyShared(rootURL: repository.rootURL, libraryID: library.id)
+        }
+        let context = try cloudBundleContext(for: library)
+        let response: TransportResponse
+        do {
+            response = try await NodeHostClient.shared.requestWebAPI(
+                scriptPath: context.script,
+                configPath: context.config,
+                profileDirectory: context.profile,
+                method: method,
+                path: path,
+                body: body,
+                timeout: timeout
+            )
+        } catch {
+            let failure = (error as? SourceFailure) ?? SourceFailure(kind: .runtime, title: "网盘账号服务不可用", message: error.readableMessage, retryable: true)
+            log(.error, stage: "网盘账号", message: "调用配置中心接口失败", detail: "\(method) \(path) · \(failure.localizedSummary)")
+            throw failure
+        }
+        let json = (try? JSONValue.parse(response.data)) ?? .null
+        guard (200...299).contains(response.status) else {
+            let message = json["message"]?.text ?? json["error"]?.text ?? json["msg"]?.text ?? OpenConfigParser.bodyPreview(response.data)
+            throw SourceFailure(kind: .runtime, title: "网盘接口返回错误", message: message, detail: "HTTP \(response.status) · \(method) \(path)", status: response.status)
+        }
+        if syncAfter {
+            syncSharedCredentials(from: library.id)
+        }
+        return json
+    }
+
+    func fetchCloudCredentials() async throws -> JSONValue {
+        let json = try await cloudWebRequest(method: "GET", path: "/website/api/credentials", timeout: 30)
+        guard json["code"]?.int == 0, let data = json["data"] else {
+            let message = json["msg"]?.text ?? json["message"]?.text ?? "没有读取到网盘登录状态"
+            throw SourceFailure(kind: .protocolViolation, title: "网盘登录状态异常", message: message)
+        }
+        return data
+    }
+
+    func startCloudLogin(provider: String) async throws -> CloudLoginTask {
+        let json = try await cloudWebRequest(
+            method: "POST",
+            path: "/website/api/login/start",
+            body: .object(["provider": .string(provider)]),
+            timeout: 35
+        )
+        guard let taskId = json["taskId"]?.text, !taskId.isEmpty else {
+            let message = json["msg"]?.text ?? json["message"]?.text ?? "没有获取到登录二维码"
+            throw SourceFailure(kind: .runtime, title: "获取二维码失败", message: message)
+        }
+        let message = json["msg"]?.text ?? "请使用手机 App 扫码登录"
+        let qrImage = json["qrImage"]?.text ?? json["qrImage"]?.string
+        let qrURL = json["qrUrl"]?.text ?? json["qrURL"]?.text
+        log(.info, stage: "网盘账号", message: "已生成登录二维码", detail: "\(provider) · \(message)")
+        return CloudLoginTask(provider: provider, taskId: taskId, message: message, qrImageDataURL: qrImage, qrURL: qrURL)
+    }
+
+    func pollCloudLogin(provider: String, taskId: String) async throws -> CloudLoginPollResult {
+        let json = try await cloudWebRequest(
+            method: "POST",
+            path: "/website/api/login/poll",
+            body: .object([
+                "provider": .string(provider),
+                "taskId": .string(taskId)
+            ]),
+            timeout: 35
+        )
+        let terminal = json["terminal"]?.bool ?? false
+        let status = (json["status"]?.text ?? (terminal ? "success" : "waiting")).lowercased()
+        let message = json["msg"]?.text ?? json["message"]?.text ?? ""
+        let result = CloudLoginPollResult(terminal: terminal, status: status, message: message)
+        if result.succeeded, let library = cloudRuntimeLibrary() {
+            syncSharedCredentials(from: library.id)
+            log(.success, stage: "网盘账号", message: "登录成功并已同步到所有猫源", detail: "\(provider) · \(message)")
+        }
+        return result
+    }
+
+    func cancelCloudLogin(taskId: String) async {
+        _ = try? await cloudWebRequest(
+            method: "POST",
+            path: "/website/api/login/cancel",
+            body: .object(["taskId": .string(taskId)]),
+            timeout: 10
+        )
+    }
+
+    func saveCloudCredential(path: String, values: [String: String]) async throws {
+        let body = JSONValue.object(values.mapValues { .string($0) })
+        let json = try await cloudWebRequest(method: "PUT", path: path, body: body, timeout: 35, syncAfter: true)
+        log(.info, stage: "网盘账号", message: json["msg"]?.text ?? "已保存网盘登录信息", detail: path)
+    }
+
+    func deleteCloudCredential(path: String) async throws {
+        let json = try await cloudWebRequest(method: "DELETE", path: path, timeout: 35, syncAfter: true)
+        log(.info, stage: "网盘账号", message: json["msg"]?.text ?? "已清除网盘登录信息", detail: path)
     }
 
     // MARK: - Diagnostics helpers

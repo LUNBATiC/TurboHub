@@ -173,6 +173,18 @@ enum BadgeParser {
         default: return Color(hex: 0x9A86EE)
         }
     }
+
+    static func qualityTokens(in name: String) -> [String] {
+        let upper = name.uppercased()
+        var tokens: [String] = []
+        for token in knownTokens.sorted(by: { $0.count > $1.count }) {
+            guard upper.contains(token.uppercased()) else { continue }
+            if tokens.contains(where: { $0.caseInsensitiveCompare(token) == .orderedSame }) { continue }
+            tokens.append(token)
+            if tokens.count >= 4 { break }
+        }
+        return tokens
+    }
 }
 
 struct QualityBadgeRow: View {
@@ -184,6 +196,21 @@ struct QualityBadgeRow: View {
                 InfoBadge(text: tag, color: BadgeParser.color(for: index))
             }
         }
+    }
+}
+
+struct EpisodeOrderBadge: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .heavy))
+            .foregroundStyle(Color(hex: 0x1D1408))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 7)
+            .frame(height: 22)
+            .background(Color.thAccent, in: Capsule(style: .continuous))
     }
 }
 

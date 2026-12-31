@@ -8,6 +8,17 @@ struct DetailPlayTarget: Identifiable {
     let item: MediaItem
 }
 
+struct DetailEpisodeTarget: Identifiable {
+    let id = UUID()
+    let siteKey: String
+    let line: PlayLine
+    let episode: Episode
+    let item: MediaItem
+    let orderIndex: Int
+    let tmdbEpisode: TMDBEpisode?
+    let backdropURL: String?
+}
+
 struct DetailView: View {
     let route: MediaRoute
 
@@ -20,9 +31,14 @@ struct DetailView: View {
     @State private var selectedLineIndex = 0
     @State private var synopsisExpanded = false
     @State private var playTarget: DetailPlayTarget?
+    @State private var episodeDetailTarget: DetailEpisodeTarget?
     @State private var shareItems: [Any] = []
     @State private var showShare = false
     @State private var didLoad = false
+    @State private var tmdbDetails: TMDBDetails?
+    @State private var tmdbSelection: TMDBSelection?
+    @State private var tmdbLoading = false
+    @State private var showTMDBPicker = false
 
     private var session: ActiveSession? { app.session }
     private var site: OpenSite? {
@@ -46,6 +62,7 @@ struct DetailView: View {
                         hero(height: heroHeight(proxy))
                         VStack(alignment: .leading, spacing: 15) {
                             titleBlock
+                            tmdbMatchCard
                             actionRow
                             playButton
                             contentArea
@@ -71,6 +88,28 @@ struct DetailView: View {
             PlaybackSheet(route: route, target: target)
                 .environment(app)
         }
+        .sheet(item: $episodeDetailTarget) { target in
+            EpisodeDetailSheet(route: MediaRoute(siteKey: target.siteKey, item: target.item), target: target)
+                .environment(app)
+        }
+        .sheet(isPresented: $showTMDBPicker) {
+            TMDBPickerSheet(
+                rootURL: app.repository.rootURL,
+                siteKey: route.siteKey,
+                itemID: currentItem.id,
+                initialQuery: TMDBService.cleanTitle(currentItem.title),
+                current: tmdbSelection
+            ) { selection in
+                Task {
+                    if let selection {
+                        await loadTMDBMetadata(for: currentItem, forcedSelection: selection, explicitChoice: true)
+                    } else {
+                        await loadTMDBMetadata(for: currentItem, forcedSelection: nil, explicitChoice: true, forceAuto: true)
+                    }
+                }
+            }
+            .environment(app)
+        }
         .sheet(isPresented: $showShare) {
             ShareSheet(items: shareItems)
                 .presentationDetents([.medium, .large])
@@ -87,7 +126,7 @@ struct DetailView: View {
         ZStack(alignment: .bottom) {
             Color(hex: 0x0F1320)
             GeometryReader { geometry in
-                PosterImage(rawURL: currentItem.poster)
+                PosterImage(rawURL: tmdbDetails?.backdropURL ?? currentItem.poster)
                     .frame(width: geometry.size.width, height: height + 26)
                     .clipped()
             }
@@ -125,26 +164,52 @@ struct DetailView: View {
     // MARK: - Title & actions
 
     private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(currentItem.title)
-                .font(.system(size: 29, weight: .bold))
-                .foregroundStyle(Color.thText)
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 11) {
+            if let logoURL = tmdbDetails?.logoURL {
+                TMDBImageView(urlString: logoURL, contentMode: .fit)
+                    .frame(maxWidth: 250, maxHeight: 74, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(currentItem.title)
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(Color.thText)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(currentItem.title)
+                    .font(.system(size: 29, weight: .bold))
+                    .foregroundStyle(Color.thText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             QualityBadgeRow(tags: heroTags)
 
-            Text(metadataLine)
-                .font(.system(size: 13, weight: .medium))
+            if ratingLine != nil || !metaBadges.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        if let ratingLine {
+                            InfoBadge(text: ratingLine, color: .thAccent)
+                        }
+                        ForEach(Array(metaBadges.enumerated()), id: \.offset) { index, text in
+                            InfoBadge(text: text, color: BadgeParser.color(for: index + 1))
+                        }
+                    }
+                }
+            }
+
+            Text(siteLine)
+                .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(Color.thSecondary)
                 .lineLimit(2)
 
             if let synopsis = synopsisText {
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("剧情简介")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(Color.thText)
                     Text(synopsis)
                         .font(.system(size: 14.5))
                         .foregroundStyle(Color.thText.opacity(0.88))
                         .lineSpacing(3)
-                        .lineLimit(synopsisExpanded ? nil : 4)
+                        .lineLimit(synopsisExpanded ? nil : 5)
                         .fixedSize(horizontal: false, vertical: true)
                     if synopsis.count > 95 {
                         Button {
@@ -157,13 +222,169 @@ struct DetailView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(.top, 2)
             } else if isLoading && detail == nil {
                 Text("正在读取站点提供的简介、线路与剧集…")
                     .font(.system(size: 14))
                     .foregroundStyle(Color.thSecondary)
             }
+
+            if !currentItem.tagList.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(currentItem.tagList, id: \.self) { tag in
+                            InfoBadge(text: tag, color: .thBlue)
+                        }
+                    }
+                }
+            }
+
+            creditsSection
         }
         .padding(.top, 2)
+    }
+
+    private var tmdbMatchCard: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "sparkles.tv.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.thAccent)
+            VStack(alignment: .leading, spacing: 2) {
+                if tmdbLoading {
+                    Text("正在读取 TMDB 资料…")
+                } else if let tmdbDetails {
+                    Text("TMDB：\(tmdbDetails.title)（\(tmdbDetails.mediaType == "tv" ? "剧集" : "电影")）")
+                } else if !TMDBService.hasAPIKey {
+                    Text("TMDB 未配置")
+                } else {
+                    Text("未匹配 TMDB 资料")
+                }
+            }
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(Color.thText)
+            .lineLimit(2)
+            Spacer(minLength: 6)
+            Button {
+                showTMDBPicker = true
+            } label: {
+                Text(tmdbDetails == nil ? "匹配 TMDB" : "更换匹配")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundStyle(Color.thAccent)
+                    .padding(.horizontal, 11)
+                    .frame(height: 32)
+                    .glassPill(selected: true)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10)
+        .glassCard(radius: 16, tint: Color(hex: 0x181621), tintOpacity: 0.66)
+    }
+
+    private var ratingLine: String? {
+        guard let rating = tmdbDetails?.rating, rating > 0 else { return nil }
+        return String(format: "TMDB %.1f", rating)
+    }
+
+    private var metaBadges: [String] {
+        var values: [String] = []
+        if let d = tmdbDetails {
+            if let year = d.year { values.append(year) }
+            values.append(contentsOf: d.genres.prefix(3))
+        } else {
+            if let year = currentItem.year, !year.isEmpty { values.append(year) }
+            if let area = currentItem.area, !area.isEmpty { values.append(area) }
+            if let type = currentItem.typeName, !type.isEmpty { values.append(type) }
+            if let remarks = currentItem.remarks, !remarks.isEmpty { values.append(remarks) }
+        }
+        return Array(values.prefix(5))
+    }
+
+    private var siteLine: String {
+        var parts: [String] = []
+        if let name = site?.name, !name.isEmpty { parts.append("来源 \(name)") }
+        if let remarks = currentItem.remarks, !remarks.isEmpty, tmdbDetails != nil { parts.append(remarks) }
+        if let tmdb = tmdbDetails {
+            parts.append(tmdb.mediaType == "tv" ? "第 \(tmdb.selectedSeason) 季" : "电影")
+        }
+        return parts.isEmpty ? "来自站点详情" : parts.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private var creditsSection: some View {
+        if let tmdbDetails, !tmdbDetails.cast.isEmpty {
+            VStack(alignment: .leading, spacing: 9) {
+                Text("演职人员")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(Color.thText)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(tmdbDetails.cast) { member in
+                            VStack(spacing: 6) {
+                                TMDBImageView(urlString: member.profileURL, contentMode: .fill, accentPlaceholder: true)
+                                    .frame(width: 58, height: 58)
+                                    .clipShape(Circle())
+                                    .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+                                Text(member.name)
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(Color.thText.opacity(0.9))
+                                    .lineLimit(1)
+                                if let character = member.character, !character.isEmpty {
+                                    Text(character)
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(Color.thTertiary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .frame(width: 68)
+                        }
+                    }
+                }
+            }
+            .padding(.top, 2)
+        } else if !directorNames.isEmpty || !actorNames.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("演职人员")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(Color.thText)
+                if !directorNames.isEmpty {
+                    Text("导演：\(directorNames.joined(separator: " / "))")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Color.thSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !actorNames.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 14) {
+                            ForEach(actorNames.prefix(16), id: \.self) { name in
+                                VStack(spacing: 6) {
+                                    Circle()
+                                        .fill(Color.white.opacity(0.08))
+                                        .frame(width: 54, height: 54)
+                                        .overlay(Text(String(name.prefix(1))).font(.system(size: 20, weight: .bold)).foregroundStyle(Color.thAccent))
+                                    Text(name)
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(Color.thText.opacity(0.9))
+                                        .lineLimit(1)
+                                }
+                                .frame(width: 64)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.top, 2)
+        }
+    }
+
+    private var directorNames: [String] { splitNames(currentItem.director) }
+    private var actorNames: [String] { splitNames(currentItem.actor) }
+
+    private func splitNames(_ raw: String?) -> [String] {
+        guard let raw else { return [] }
+        return raw.components(separatedBy: CharacterSet(charactersIn: ",，、/|;；\n"))
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && $0 != "未知" && $0 != "佚名" }
     }
 
     private var actionRow: some View {
@@ -175,9 +396,9 @@ struct DetailView: View {
                             withAnimation(.easeInOut(duration: 0.2)) { selectedLineIndex = index }
                         } label: {
                             if index == selectedLineIndex {
-                                Label("\(item.name) · \(item.episodes.count) 集", systemImage: "checkmark")
+                                Label("\(item.name) · \(videoEpisodes(for: item).count) 集", systemImage: "checkmark")
                             } else {
-                                Text("\(item.name) · \(item.episodes.count) 集")
+                                Text("\(item.name) · \(videoEpisodes(for: item).count) 集")
                             }
                         }
                     }
@@ -364,13 +585,21 @@ struct DetailView: View {
     private func episodesSection(_ detail: MediaDetail) -> some View {
         VStack(alignment: .leading, spacing: 13) {
             if let line = currentLine {
+                let episodes = orderedVideoEpisodes(for: line)
+                let hiddenSubtitles = subtitleEpisodes(for: line)
+                let sortedByNumber = EpisodeOrderResolver.orderedIndices(forNames: episodes.map(\.name)) != nil
                 HStack(alignment: .firstTextBaseline, spacing: 9) {
                     Text("选集")
                         .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(Color.thText)
-                    Text("\(line.episodes.count) 集")
+                    Text("\(episodes.count) 集")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Color.thSecondary)
+                    if sortedByNumber {
+                        Text("按集数排序")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(Color.thAccent)
+                    }
                     Spacer()
                     Text("线路 \(selectedLineIndex + 1)/\(detail.lines.count)")
                         .font(.system(size: 12, weight: .semibold))
@@ -382,9 +611,16 @@ struct DetailView: View {
                 .padding(.top, 4)
 
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 11), GridItem(.flexible(), spacing: 11)], spacing: 11) {
-                    ForEach(Array(line.episodes.enumerated()), id: \.element.id) { _, episode in
-                        episodeCard(line: line, episode: episode)
+                    ForEach(Array(episodes.enumerated()), id: \.element.id) { index, episode in
+                        episodeCard(line: line, episode: episode, orderIndex: index)
                     }
+                }
+
+                if !hiddenSubtitles.isEmpty {
+                    Text("已隐藏 \(hiddenSubtitles.count) 个字幕/附属文件\(matchedSubtitles(for: line).isEmpty ? "" : "，使用 Infuse 时会自动加载匹配的外挂字幕")")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Color.thTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if detail.lines.count > 1 {
@@ -394,18 +630,64 @@ struct DetailView: View {
         }
     }
 
-    private func episodeCard(line: PlayLine, episode: Episode) -> some View {
+    private func orderedEpisodes(for line: PlayLine) -> [Episode] {
+        orderedVideoEpisodes(for: line)
+    }
+
+    private func episodeCard(line: PlayLine, episode: Episode, orderIndex: Int) -> some View {
         let entry = historyEntry(line: line, episode: episode)
+        let order = EpisodeOrderResolver.info(for: episode.name, index: orderIndex)
+        let tmdbEpisode = tmdbEpisode(for: episode, orderIndex: orderIndex)
+        let lineTags = Array(BadgeParser.tags(fromLine: line.name).prefix(2))
+        let thumbnail = tmdbEpisode?.stillURL ?? currentItem.poster
+        let displayTitle = (tmdbEpisode?.title?.isEmpty == false) ? tmdbEpisode!.title! : episode.name
+        let bottomLabel = tmdbEpisode?.runtime.flatMap { $0 > 0 ? "\($0) 分钟" : nil } ?? MediaFileClassifier.sizeLabel(from: episode.name)
         return Button {
-            playTarget = DetailPlayTarget(line: line, episode: episode, item: currentItem)
+            episodeDetailTarget = DetailEpisodeTarget(
+                siteKey: route.siteKey,
+                line: line,
+                episode: episode,
+                item: currentItem,
+                orderIndex: orderIndex,
+                tmdbEpisode: tmdbEpisode,
+                backdropURL: tmdbDetails?.backdropURL
+            )
         } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                QualityBadgeRow(tags: BadgeParser.tags(fromLine: line.name))
-                HStack(alignment: .center, spacing: 6) {
-                    Text(episode.name)
-                        .font(.system(size: 16, weight: .semibold))
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack(alignment: .bottomLeading) {
+                    Color.clear
+                        .frame(height: 94)
+                        .frame(maxWidth: .infinity)
+                        .background(
+                            PosterImage(rawURL: thumbnail)
+                                .scaledToFill()
+                        )
+                        .clipped()
+                        .overlay(
+                            LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .center, endPoint: .bottom)
+                        )
+                    HStack {
+                        EpisodeOrderBadge(text: order.displayLabel)
+                        Spacer(minLength: 2)
+                        if let bottomLabel {
+                            Text(bottomLabel)
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 7)
+                                .frame(height: 21)
+                                .background(Color.black.opacity(0.55), in: Capsule())
+                        }
+                    }
+                    .padding(7)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                HStack(alignment: .top, spacing: 5) {
+                    Text(displayTitle)
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Color.thText)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
                     Spacer(minLength: 2)
                     if let entry {
                         if entry.completed == true {
@@ -423,9 +705,10 @@ struct DetailView: View {
                         playGlyph
                     }
                 }
+                QualityBadgeRow(tags: lineTags)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 (entry != nil ? Color.white.opacity(0.085) : Color.white.opacity(0.06)),
@@ -438,6 +721,7 @@ struct DetailView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("\(order.displayLabel) \(displayTitle)")
     }
 
     private var playGlyph: some View {
@@ -472,7 +756,7 @@ struct DetailView: View {
                                 .font(.system(size: 16, weight: .bold))
                                 .foregroundStyle(Color.thText)
                                 .lineLimit(1)
-                            Text("\(line.episodes.count) 集 · \(site?.name ?? "")")
+                            Text("\(videoEpisodes(for: line).count) 集 · \(site?.name ?? "")")
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(Color.thSecondary)
                                 .lineLimit(1)
@@ -513,6 +797,10 @@ struct DetailView: View {
     }
 
     private var synopsisText: String? {
+        if let overview = tmdbDetails?.overview {
+            let trimmed = overview.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
         let raw = detail?.item.content ?? currentItem.content
         guard let raw else { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -596,22 +884,73 @@ struct DetailView: View {
     // MARK: - Actions
 
     private func playDefault() {
-        guard let line = currentLine, !line.episodes.isEmpty else { return }
+        guard let line = currentLine, !orderedVideoEpisodes(for: line).isEmpty else { return }
         let episode = defaultEpisode(in: line)
         playTarget = DetailPlayTarget(line: line, episode: episode, item: currentItem)
     }
 
     private func defaultEpisode(in line: PlayLine) -> Episode {
+        let episodes = orderedVideoEpisodes(for: line)
+        guard !episodes.isEmpty else { return line.episodes[0] }
         let itemID = currentItem.id
         if let entry = app.historyForActiveLibrary.first(where: {
             $0.siteKey == route.siteKey && $0.itemID == itemID && $0.lineFlag == line.flag
-        }), let index = line.episodes.firstIndex(where: { $0.episodeID == entry.episodeID }) {
-            if entry.completed == true, index + 1 < line.episodes.count {
-                return line.episodes[index + 1]
+        }), let index = episodes.firstIndex(where: { $0.episodeID == entry.episodeID }) {
+            if entry.completed == true, index + 1 < episodes.count {
+                return episodes[index + 1]
             }
-            return line.episodes[index]
+            return episodes[index]
         }
-        return line.episodes[0]
+        return episodes[0]
+    }
+
+    @MainActor
+    private func loadTMDBMetadata(for item: MediaItem, forcedSelection: TMDBSelection? = nil, explicitChoice: Bool = false, forceAuto: Bool = false) async {
+        guard TMDBService.hasAPIKey else {
+            tmdbDetails = nil
+            tmdbSelection = nil
+            return
+        }
+        tmdbLoading = true
+        defer { tmdbLoading = false }
+        let videoCount = detail?.lines.map { videoEpisodes(for: $0).count }.max() ?? 1
+        let preferTV = videoCount > 1 || (item.typeName?.contains("剧") ?? false) || item.title.contains("季") || (item.title.contains("集"))
+        var selected: TMDBSelection?
+        if let forcedSelection {
+            selected = forcedSelection
+        } else if forceAuto {
+            selected = await TMDBService.autoMatch(title: item.title, year: item.year, preferTV: preferTV)
+        } else if let saved = TMDBMatchStore.selection(rootURL: app.repository.rootURL, siteKey: route.siteKey, itemID: item.id) {
+            selected = saved
+        } else {
+            selected = await TMDBService.autoMatch(title: item.title, year: item.year, preferTV: preferTV)
+        }
+        if explicitChoice {
+            if let selected {
+                TMDBMatchStore.save(selected, rootURL: app.repository.rootURL, siteKey: route.siteKey, itemID: item.id)
+            } else {
+                TMDBMatchStore.clear(rootURL: app.repository.rootURL, siteKey: route.siteKey, itemID: item.id)
+            }
+        }
+        guard let selected else {
+            tmdbDetails = nil
+            tmdbSelection = nil
+            return
+        }
+        tmdbSelection = selected
+        let season = TMDBService.seasonHint(from: item.title) ?? 1
+        let details = await TMDBService.fetchDetails(selection: selected, season: season)
+        if let details, details.mediaType == "tv", details.episodes.isEmpty,
+           let firstSeason = details.seasons.first(where: { $0.seasonNumber > 0 })?.seasonNumber, firstSeason != season {
+            tmdbDetails = await TMDBService.fetchDetails(selection: selected, season: firstSeason)
+        } else {
+            tmdbDetails = details
+        }
+    }
+
+    private func tmdbEpisode(for episode: Episode, orderIndex: Int) -> TMDBEpisode? {
+        guard let number = EpisodeOrderResolver.info(for: episode.name, index: orderIndex).episode else { return nil }
+        return tmdbDetails?.episode(number: number)
     }
 
     @MainActor
@@ -635,6 +974,7 @@ struct DetailView: View {
             detail = result
             if selectedLineIndex >= result.lines.count { selectedLineIndex = 0 }
             isLoading = false
+            Task { await loadTMDBMetadata(for: result.item) }
             if result.lines.isEmpty {
                 app.log(.warning, stage: "详情", message: "详情已读取，但没有可播放线路", detail: "\(result.item.title) · \(site.name) · \(elapsed) ms · 可在源设置中心确认网盘登录")
             }
@@ -674,6 +1014,9 @@ private struct PlaybackSheet: View {
     @State private var shareItems: [Any] = []
     @State private var showShare = false
     @State private var copied = false
+    @State private var autoPlayNext = true
+    @State private var isLaunching = false
+    @State private var launchStatus: String?
 
     private var session: ActiveSession? { app.session }
     private var site: OpenSite? {
@@ -729,15 +1072,16 @@ private struct PlaybackSheet: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let marker = EpisodeOrderResolver.info(for: target.episode.name, index: 0).explicitLabel
+        return VStack(alignment: .leading, spacing: 6) {
             Text(target.item.title)
                 .font(.system(size: 24, weight: .bold))
                 .foregroundStyle(Color.thText)
                 .lineLimit(2)
-            Text("\(target.episode.name) · \(target.line.name)")
+            Text("\(marker ?? target.episode.name) · \(target.line.name)")
                 .font(.system(size: 14.5, weight: .semibold))
                 .foregroundStyle(Color.thAccent)
-                .lineLimit(1)
+                .lineLimit(2)
             Text("由“\(site?.name ?? "当前站点")”解析 · TurboHub 不内置播放内核")
                 .font(.system(size: 12.5))
                 .foregroundStyle(Color.thSecondary)
@@ -827,6 +1171,25 @@ private struct PlaybackSheet: View {
             }
         }
 
+        if orderedVideoEpisodes(for: target.line).count > 1 {
+            Toggle(isOn: $autoPlayNext) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("自动连播后续剧集")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(Color.thText)
+                    Text("Infuse 支持一次交接多集连续播放；SenPlayer 一次只能打开一集")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Color.thSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(Color.thAccent)
+            .disabled(isLaunching)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .glassCard(radius: 18)
+        }
+
         playerSection
         otherWaysSection
         footnote
@@ -887,9 +1250,9 @@ private struct PlaybackSheet: View {
         return " · 格式：\(label)"
     }
 
-    private func playbackFilename(for option: PlayOption) -> String {
-        let base = "\(target.item.title) - \(target.episode.name)"
-        let ext = PlaybackLinkResolver.suggestedExtension(url: option.url, filenameHint: target.episode.name, format: resolution?.format)
+    private func playbackFilename(for option: PlayOption, episode: Episode, format: String? = nil) -> String {
+        let base = "\(target.item.title) - \(episode.name)"
+        let ext = PlaybackLinkResolver.suggestedExtension(url: option.url, filenameHint: episode.name, format: format ?? resolution?.format)
         return PlaybackLinkResolver.sanitizedFilename(base: base, extension: ext)
     }
 
@@ -903,6 +1266,17 @@ private struct PlaybackSheet: View {
                 .font(.system(size: 12.5))
                 .foregroundStyle(Color.thSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if let launchStatus {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .tint(Color.thAccent)
+                        .scaleEffect(0.8)
+                    Text(launchStatus)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Color.thAccent)
+                }
+                .padding(.horizontal, 2)
+            }
             VStack(spacing: 0) {
                 ForEach(Array(ExternalPlayerID.allCases.enumerated()), id: \.element.id) { index, player in
                     if index > 0 { RowDivider() }
@@ -932,7 +1306,7 @@ private struct PlaybackSheet: View {
                         Text(player.displayName)
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(Color.thText)
-                        InfoBadge(text: player.badgeText, color: player.supportsProgressCallback ? .thGreen : .thSecondary)
+                        InfoBadge(text: player.badgeText, color: .thGreen)
                     }
                     Text(player.interfaceSummary)
                         .font(.system(size: 11.5))
@@ -958,7 +1332,8 @@ private struct PlaybackSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .opacity(installed ? 1 : 0.62)
+        .disabled(isLaunching)
+        .opacity(installed ? (isLaunching ? 0.6 : 1) : 0.62)
     }
 
     private var otherWaysSection: some View {
@@ -1016,7 +1391,7 @@ private struct PlaybackSheet: View {
     }
 
     private var footnote: some View {
-        Text("Infuse 会在退出播放时通过 x-success 回传 position 并写入续播位置；SenPlayer 的公开接口只接收 url，只记录打开过的条目，不伪造进度。交给播放器时由 TurboHub 本机代理补上请求头并转发，Infuse 与 SenPlayer 各自解码 MKV、MP4、ISO 等格式。")
+        Text("Infuse 可以一次交接多集并按顺序连播（最多自动准备后续 7 集），自动加载匹配的外挂字幕，退出时回传最后播放的剧集与位置；SenPlayer 已附带标准回调参数，返回 position 时记录，一次只能打开一集。TurboHub 本机代理负责补请求头与转发，两个播放器各自解码 MKV、MP4、ISO 等格式。")
             .font(.system(size: 11.5))
             .foregroundStyle(Color.thTertiary)
             .fixedSize(horizontal: false, vertical: true)
@@ -1085,6 +1460,14 @@ private struct PlaybackSheet: View {
                 color: .thAccent
             ))
         }
+        if let subtitle = matchedSubtitles(for: target.line)[target.episode.episodeID] {
+            list.append(PlaybackNotice(
+                icon: "captions.bubble",
+                title: "检测到外挂字幕：\(subtitle.name)",
+                message: "交给 Infuse 时会自动作为 sub 字幕加载；SenPlayer 的公开 URL Scheme 只接收视频地址，可能需要在播放器内手动选择或依赖自动匹配。",
+                color: .thBlue
+            ))
+        }
         if let label = PlaybackLinkResolver.formatLabel(url: option.url, filenameHint: target.episode.name, format: resolution?.format), label == "ISO" {
             list.append(PlaybackNotice(
                 icon: "opticaldiscdrive",
@@ -1143,10 +1526,25 @@ private struct PlaybackSheet: View {
 
     @MainActor
     private func launch(_ player: ExternalPlayerID) async {
+        guard !isLaunching else { return }
         guard let option = selectedOption else { return }
+        guard let session else {
+            alertMessage = "当前没有已连接的媒体库"
+            return
+        }
+        guard let site = session.sites.first(where: { $0.key == route.siteKey }) ?? session.selectedSite else {
+            alertMessage = "找不到条目所属的站点，请返回后重试"
+            return
+        }
+        isLaunching = true
+        launchStatus = nil
+        defer {
+            isLaunching = false
+            launchStatus = nil
+        }
         let effectiveRoute = MediaRoute(siteKey: route.siteKey, item: target.item)
         let start = app.resumePosition(for: effectiveRoute, line: target.line, episode: target.episode)
-        let filename = playbackFilename(for: option)
+        let filename = playbackFilename(for: option, episode: target.episode)
         let handoffURL: String
         if resolution?.isWebPage == true {
             handoffURL = option.url
@@ -1170,22 +1568,140 @@ private struct PlaybackSheet: View {
                 }
             }
         }
-        let outcome = await app.launchPlayer(
-            player: player,
-            mediaURL: handoffURL,
-            sourceURL: option.url,
-            filename: filename,
-            optionName: option.name,
-            route: effectiveRoute,
-            line: target.line,
-            episode: target.episode,
-            startPosition: start
-        )
+        var queue: [PlayerHandoffItem] = [
+            PlayerHandoffItem(
+                episode: target.episode,
+                mediaURL: handoffURL,
+                sourceURL: option.url,
+                filename: filename,
+                optionName: displayName(for: option),
+                startPosition: start
+            )
+        ]
+        let subtitleMap = matchedSubtitles(for: target.line)
+        if player == .infuse, let subtitleEpisode = subtitleMap[target.episode.episodeID] {
+            launchStatus = "正在解析外挂字幕…"
+            let subtitleResolution = await resolvePlayWithTimeout(
+                client: session.client,
+                site: site,
+                flag: target.line.flag,
+                episodeID: subtitleEpisode.episodeID
+            )
+            if let subtitleURL = await registerSubtitleProxy(for: subtitleEpisode, resolution: subtitleResolution, site: site, session: session) {
+                queue[0].subtitleURL = subtitleURL
+            }
+        }
+        if player == .infuse, autoPlayNext, orderedVideoEpisodes(for: target.line).count > 1 {
+            let ordered = orderedVideoEpisodes(for: target.line)
+            if let currentIndex = ordered.firstIndex(where: { $0.episodeID == target.episode.episodeID }) {
+                let following = Array(ordered.dropFirst(currentIndex + 1).prefix(7))
+                if !following.isEmpty {
+                    launchStatus = "正在解析后续 \(following.count) 集…"
+                    let resolved = await resolveFollowingEpisodes(following, subtitleMap: subtitleMap, site: site, session: session)
+                    for (offset, episode) in following.enumerated() {
+                        guard offset < resolved.count,
+                              let itemResolution = resolved[offset]?.video,
+                              !itemResolution.isWebPage,
+                              let nextOption = itemResolution.primaryOption else {
+                            app.log(.warning, stage: "连播", message: "后续剧集解析失败，连播队列到此为止", detail: "\(episode.name) · 第 \(offset + 1) 个后续剧集")
+                            break
+                        }
+                        let nextFilename = playbackFilename(for: nextOption, episode: episode, format: itemResolution.format)
+                        do {
+                            let proxyURL = try await app.makePlaybackProxyURL(
+                                target: nextOption.url,
+                                headers: itemResolution.headers,
+                                filename: nextFilename
+                            )
+                            var nextSubtitleURL: String?
+                            if let subtitleEpisode = resolved[offset]?.subtitleEpisode {
+                                nextSubtitleURL = await registerSubtitleProxy(
+                                    for: subtitleEpisode,
+                                    resolution: resolved[offset]?.subtitle,
+                                    site: site,
+                                    session: session
+                                )
+                            }
+                            queue.append(PlayerHandoffItem(
+                                episode: episode,
+                                mediaURL: proxyURL.absoluteString,
+                                sourceURL: nextOption.url,
+                                filename: nextFilename,
+                                optionName: nextOption.name == "默认" ? target.line.name : nextOption.name,
+                                startPosition: nil,
+                                subtitleURL: nextSubtitleURL
+                            ))
+                        } catch {
+                            app.log(.warning, stage: "连播", message: "无法为后续剧集创建本机播放代理，连播队列到此为止", detail: "\(episode.name) · \(error.readableMessage)")
+                            break
+                        }
+                    }
+                }
+            }
+        }
+        if queue.count > 1 {
+            launchStatus = "正在交给 \(player.displayName)（连播 \(queue.count) 集）…"
+        } else {
+            launchStatus = "正在交给 \(player.displayName)…"
+        }
+        let outcome = await app.launchPlayer(player: player, queue: queue, route: effectiveRoute, line: target.line)
         switch outcome {
         case .success:
             dismiss()
         case .failure(let message):
             alertMessage = message
+        }
+    }
+
+    private func subtitleFilename(for subtitle: Episode, format: String?) -> String {
+        let ext = MediaFileClassifier.subtitleExtension(of: subtitle.name) ?? "srt"
+        let base = "\(target.item.title) - \(subtitle.name)"
+        return PlaybackLinkResolver.sanitizedFilename(base: base, extension: ext)
+    }
+
+    private func registerSubtitleProxy(for subtitle: Episode, resolution: PlayResolution?, site: OpenSite, session: ActiveSession) async -> String? {
+        guard let resolution, !resolution.isWebPage, let option = resolution.primaryOption else {
+            app.log(.warning, stage: "外挂字幕", message: "外挂字幕地址解析失败", detail: subtitle.name)
+            return nil
+        }
+        let filename = subtitleFilename(for: subtitle, format: resolution.format)
+        do {
+            let proxyURL = try await app.makePlaybackProxyURL(target: option.url, headers: resolution.headers, filename: filename)
+            app.log(.info, stage: "外挂字幕", message: "已匹配外挂字幕", detail: "\(subtitle.name) → \(filename)")
+            return proxyURL.absoluteString
+        } catch {
+            app.log(.warning, stage: "外挂字幕", message: "外挂字幕代理创建失败", detail: "\(subtitle.name) · \(error.readableMessage)")
+            return nil
+        }
+    }
+
+    private func orderedEpisodes(for line: PlayLine) -> [Episode] {
+        orderedVideoEpisodes(for: line)
+    }
+
+    private func resolveFollowingEpisodes(_ episodes: [Episode], subtitleMap: [String: Episode], site: OpenSite, session: ActiveSession) async -> [ResolvedFollowingEpisode?] {
+        let client = session.client
+        let flag = target.line.flag
+        return await withTaskGroup(of: IndexedFollowingResolution.self) { group in
+            for (index, episode) in episodes.enumerated() {
+                let subtitle = subtitleMap[episode.episodeID]
+                group.addTask {
+                    let video = await resolvePlayWithTimeout(client: client, site: site, flag: flag, episodeID: episode.episodeID)
+                    var subtitleResolution: PlayResolution?
+                    if let subtitle {
+                        subtitleResolution = await resolvePlayWithTimeout(client: client, site: site, flag: flag, episodeID: subtitle.episodeID)
+                    }
+                    return IndexedFollowingResolution(
+                        index: index,
+                        value: ResolvedFollowingEpisode(video: video, subtitle: subtitleResolution, subtitleEpisode: subtitle)
+                    )
+                }
+            }
+            var results = Array<ResolvedFollowingEpisode?>(repeating: nil, count: episodes.count)
+            for await item in group where item.index >= 0 && item.index < results.count {
+                results[item.index] = item.value
+            }
+            return results
         }
     }
 
@@ -1220,5 +1736,246 @@ private struct PlaybackSheet: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
             app.path.append(.webCenter(centerURL))
         }
+    }
+}
+
+private struct EpisodeDetailSheet: View {
+    let route: MediaRoute
+    let target: DetailEpisodeTarget
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var playTarget: DetailPlayTarget?
+    @State private var synopsisExpanded = false
+
+    private var order: EpisodeOrderInfo {
+        EpisodeOrderResolver.info(for: target.episode.name, index: target.orderIndex)
+    }
+
+    private var historyEntry: PlaybackHistoryEntry? {
+        app.historyForActiveLibrary.first {
+            $0.siteKey == route.siteKey && $0.itemID == target.item.id &&
+                $0.lineFlag == target.line.flag && $0.episodeID == target.episode.episodeID
+        }
+    }
+
+    private var subtitle: Episode? {
+        matchedSubtitles(for: target.line)[target.episode.episodeID]
+    }
+
+    private var siteName: String {
+        app.session?.sites.first(where: { $0.key == route.siteKey })?.name ?? app.session?.selectedSiteName ?? "当前站点"
+    }
+
+    private var heroURL: String? {
+        target.tmdbEpisode?.stillURL ?? target.backdropURL ?? target.item.poster
+    }
+
+    var body: some View {
+        ZStack {
+            AmbientBackground(style: .detail).ignoresSafeArea()
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 15) {
+                    HStack {
+                        GlassCircleButton(systemName: "chevron.left", size: 42) { dismiss() }
+                        Spacer()
+                    }
+                    .padding(.top, 4)
+
+                    ZStack(alignment: .bottomLeading) {
+                        PosterImage(rawURL: heroURL)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 210)
+                            .clipped()
+                        LinearGradient(colors: [.clear, Color(hex: 0x0F1320).opacity(0.95)], startPoint: .center, endPoint: .bottom)
+                        VStack(alignment: .leading, spacing: 6) {
+                            EpisodeOrderBadge(text: order.displayLabel)
+                            Text(target.tmdbEpisode?.title?.isEmpty == false ? target.tmdbEpisode!.title! : target.item.title)
+                                .font(.system(size: 24, weight: .bold))
+                                .foregroundStyle(Color.thText)
+                                .lineLimit(2)
+                            Text("\(target.item.title) · \(target.line.name)")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(Color.thSecondary)
+                                .lineLimit(2)
+                        }
+                        .padding(14)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 0.8))
+
+                    VStack(alignment: .leading, spacing: 0) {
+                        detailRow("集数", order.displayLabel)
+                        RowDivider()
+                        detailRow("线路", target.line.name)
+                        RowDivider()
+                        detailRow("来源站点", siteName)
+                        RowDivider()
+                        detailRow("文件", MediaFileClassifier.sizeLabel(from: target.episode.name) ?? target.episode.name)
+                        if !BadgeParser.qualityTokens(in: target.episode.name).isEmpty {
+                            RowDivider()
+                            detailRow("画质标签", BadgeParser.qualityTokens(in: target.episode.name).joined(separator: " · "))
+                        }
+                        RowDivider()
+                        detailRow("外挂字幕", subtitle?.name ?? "未匹配到")
+                        RowDivider()
+                        detailRow("观看进度", progressText)
+                    }
+                    .padding(.horizontal, 14)
+                    .glassCard(radius: 20)
+
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(target.tmdbEpisode?.overview?.isEmpty == false ? "本集简介" : "剧集简介")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(Color.thText)
+                        if let overview = target.tmdbEpisode?.overview, !overview.isEmpty {
+                            Text(overview)
+                                .font(.system(size: 14))
+                                .foregroundStyle(Color.thText.opacity(0.88))
+                                .lineSpacing(3)
+                                .lineLimit(synopsisExpanded ? nil : 6)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else if let content = target.item.content, !content.isEmpty {
+                            Text(content)
+                                .font(.system(size: 14))
+                                .foregroundStyle(Color.thText.opacity(0.88))
+                                .lineSpacing(3)
+                                .lineLimit(synopsisExpanded ? nil : 6)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            Text("站点暂未提供本集简介；可在详情页更换 TMDB 匹配获取每集简介与剧照。")
+                                .font(.system(size: 13.5))
+                                .foregroundStyle(Color.thSecondary)
+                        }
+                        if let episode = target.tmdbEpisode {
+                            let meta = [episode.airDate, episode.runtime.flatMap { $0 > 0 ? "\($0) 分钟" : nil }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                            if !meta.isEmpty {
+                                Text(meta)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(Color.thTertiary)
+                            }
+                        }
+                    }
+
+                    Button {
+                        playTarget = DetailPlayTarget(line: target.line, episode: target.episode, item: target.item)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "play.fill").font(.system(size: 14, weight: .bold))
+                            Text("播放本集").font(.system(size: 16.5, weight: .bold))
+                        }
+                        .foregroundStyle(Color(hex: 0x1D1408))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                        .background(Color.thAccent, in: Capsule(style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 30)
+            }
+        }
+        .preferredColorScheme(.dark)
+        .task(id: target.episode.episodeID) {
+            if target.tmdbEpisode == nil, TMDBService.hasAPIKey, let number = EpisodeOrderResolver.info(for: target.episode.name, index: target.orderIndex).episode {
+                // TMDB episode data is loaded on the main detail page before entering here.
+                _ = number
+            }
+        }
+        .sheet(item: $playTarget) { play in
+            PlaybackSheet(route: route, target: play)
+                .environment(app)
+        }
+    }
+
+    private var progressText: String {
+        guard let entry = historyEntry else { return "尚未播放" }
+        if entry.completed == true { return "已看完" }
+        if let progress = entry.progressSeconds, progress >= 1 {
+            let total = Int(progress)
+            return "看到 \(String(format: "%02d:%02d", total / 60, total % 60))（\(entry.progressSource ?? entry.playerName ?? "播放器")）"
+        }
+        return "已打开（\(entry.playerName ?? "外部播放器")）"
+    }
+
+    private func detailRow(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.thSecondary)
+                .frame(width: 62, alignment: .leading)
+            Text(value)
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(Color.thText)
+                .lineLimit(3)
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 11)
+    }
+}
+
+extension MediaItem {
+    var tagList: [String] {
+        guard let tag else { return [] }
+        return tag.components(separatedBy: CharacterSet(charactersIn: ",，、/|;； "))
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+}
+
+private struct ResolvedFollowingEpisode: Sendable {
+    let video: PlayResolution?
+    let subtitle: PlayResolution?
+    let subtitleEpisode: Episode?
+}
+
+private struct IndexedFollowingResolution: Sendable {
+    let index: Int
+    let value: ResolvedFollowingEpisode
+}
+
+private func videoEpisodes(for line: PlayLine) -> [Episode] {
+    let videos = line.episodes.filter { !MediaFileClassifier.isSidecarFile(name: $0.name) }
+    return videos.isEmpty ? line.episodes : videos
+}
+
+private func orderedVideoEpisodes(for line: PlayLine) -> [Episode] {
+    let videos = videoEpisodes(for: line)
+    guard let order = EpisodeOrderResolver.orderedIndices(forNames: videos.map(\.name)) else {
+        return videos
+    }
+    return order.compactMap { index in
+        index >= 0 && index < videos.count ? videos[index] : nil
+    }
+}
+
+private func subtitleEpisodes(for line: PlayLine) -> [Episode] {
+    line.episodes.filter { MediaFileClassifier.isSubtitleFile(name: $0.name) }
+}
+
+private func matchedSubtitles(for line: PlayLine) -> [String: Episode] {
+    EpisodeSubtitleMatcher.bestSubtitles(videos: videoEpisodes(for: line), subtitles: subtitleEpisodes(for: line))
+}
+
+private func resolvePlayWithTimeout(client: OpenAPIClient, site: OpenSite, flag: String, episodeID: String) async -> PlayResolution? {
+    await withTaskGroup(of: PlayResolution?.self) { group in
+        group.addTask {
+            do {
+                return try await client.play(site: site, flag: flag, episodeID: episodeID)
+            } catch {
+                return nil
+            }
+        }
+        group.addTask {
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            return nil
+        }
+        if let first = await group.next() {
+            group.cancelAll()
+            return first
+        }
+        group.cancelAll()
+        return nil
     }
 }

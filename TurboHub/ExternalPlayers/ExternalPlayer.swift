@@ -46,15 +46,15 @@ enum ExternalPlayerID: String, CaseIterable, Identifiable, Codable {
     }
 
     var badgeText: String {
-        supportsProgressCallback ? "回调进度" : (supportsAnyCallback ? "仅返回" : "仅启动")
+        "可交接"
     }
 
     var interfaceSummary: String {
         switch self {
         case .infuse:
-            return "infuse://x-callback-url/play?url=… · 支持 filename、position、sub；退出时 x-success 返回 lastPlayedUrl 与 position"
+            return "支持 MKV / MP4 / ISO；退出播放时回传进度，可自动续播"
         case .senplayer:
-            return "senplayer://x-callback-url/play?url=… · 公开接口只接收单个 url，不回传进度"
+            return "支持 MKV / MP4 / ISO；附带回调参数，返回进度时自动记录"
         }
     }
 
@@ -72,7 +72,7 @@ enum ExternalPlayerID: String, CaseIterable, Identifiable, Codable {
         case .infuse:
             return "依据 Firecore 官方《API for Third-Party Apps & Services》（Infuse 8.4.7+）。"
         case .senplayer:
-            return "依据公开的 senplayer://x-callback-url/play?url= 调用格式与 App Store 功能说明；未验证到公开的进度回调字段，因此不伪造进度。"
+            return "未查到 SenPlayer 官方进度回调文档；TurboHub 已附带标准 x-callback-url 参数，若播放器返回 position 就自动记录，否则只记录打开过的条目。"
         }
     }
 }
@@ -83,10 +83,15 @@ struct PlayerCallbackURLs {
     var cancel: URL
 }
 
-struct PlayerLaunchRequest {
+struct PlayerLaunchItem {
     var mediaURL: String
     var filename: String?
     var startPosition: Double?
+    var subtitleURL: String?
+}
+
+struct PlayerLaunchRequest {
+    var items: [PlayerLaunchItem]
     var requestID: UUID
     var callbackBase: PlayerCallbackURLs
 }
@@ -114,28 +119,42 @@ enum ExternalPlayerAdapter {
     }
 
     static func buildURL(for player: ExternalPlayerID, request: PlayerLaunchRequest) -> URL? {
+        guard let first = request.items.first else { return nil }
         var components = URLComponents()
-        var items: [URLQueryItem] = [URLQueryItem(name: "url", value: request.mediaURL)]
+        var items: [URLQueryItem] = []
 
         switch player {
         case .infuse:
             components.scheme = "infuse"
             components.host = "x-callback-url"
             components.path = "/play"
-            if let filename = request.filename, !filename.isEmpty {
-                items.append(URLQueryItem(name: "filename", value: filename))
-            }
-            if let position = request.startPosition, position >= 1 {
-                items.append(URLQueryItem(name: "position", value: String(Int(position))))
+            // Infuse plays repeated url/filename pairs sequentially as a temporary playlist; this is what lets the
+            // next episode start without returning to TurboHub.
+            for (index, item) in request.items.enumerated() {
+                items.append(URLQueryItem(name: "url", value: item.mediaURL))
+                if index == 0, let position = item.startPosition, position >= 1 {
+                    items.append(URLQueryItem(name: "position", value: String(Int(position))))
+                }
+                if let filename = item.filename, !filename.isEmpty {
+                    items.append(URLQueryItem(name: "filename", value: filename))
+                }
+                if let subtitleURL = item.subtitleURL, !subtitleURL.isEmpty {
+                    items.append(URLQueryItem(name: "sub", value: subtitleURL))
+                }
             }
             items.append(URLQueryItem(name: "x-success", value: request.callbackBase.success.absoluteString))
             items.append(URLQueryItem(name: "x-error", value: request.callbackBase.error.absoluteString))
 
         case .senplayer:
-            // Only url is documented for SenPlayer; do not attach callbacks it may ignore.
             components.scheme = "senplayer"
             components.host = "x-callback-url"
             components.path = "/play"
+            items.append(URLQueryItem(name: "url", value: first.mediaURL))
+            // SenPlayer's public docs only document url, but the scheme is x-callback-url based. Attach the standard
+            // callback parameters; if a SenPlayer version honours them we record its position, otherwise they are ignored.
+            items.append(URLQueryItem(name: "x-success", value: request.callbackBase.success.absoluteString))
+            items.append(URLQueryItem(name: "x-error", value: request.callbackBase.error.absoluteString))
+            items.append(URLQueryItem(name: "x-cancel", value: request.callbackBase.cancel.absoluteString))
 
         }
 
@@ -168,6 +187,7 @@ struct PlayerCallbackEvent: Equatable {
     let duration: Double?
     let finished: Bool?
     let errorMessage: String?
+    let lastPlayedURL: String?
 }
 
 enum PlayerCallbackParser {
@@ -223,6 +243,7 @@ enum PlayerCallbackParser {
         default: finished = nil
         }
         let message = params["errormessage"] ?? params["message"] ?? params["error"]
+        let lastPlayed = params["lastplayedurl"]?.trimmingCharacters(in: .whitespacesAndNewlines)
         return PlayerCallbackEvent(
             kind: kind,
             requestID: requestID,
@@ -230,7 +251,8 @@ enum PlayerCallbackParser {
             position: position,
             duration: duration,
             finished: finished,
-            errorMessage: message?.trimmingCharacters(in: .whitespacesAndNewlines)
+            errorMessage: message?.trimmingCharacters(in: .whitespacesAndNewlines),
+            lastPlayedURL: (lastPlayed?.isEmpty == false) ? lastPlayed : nil
         )
     }
 

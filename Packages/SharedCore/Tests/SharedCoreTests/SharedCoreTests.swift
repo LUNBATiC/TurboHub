@@ -369,6 +369,66 @@ final class SharedCoreTests: XCTestCase {
         XCTAssertEqual(PlaybackLinkResolver.sanitizedFilename(base: "片名 / 第 1 集", extension: "mkv"), "片名 第 1 集.mkv")
     }
 
+    // MARK: - Episode ordering
+
+    func testEpisodeOrderLabelsAndSorting() {
+        let english = EpisodeOrderResolver.info(for: "[8.5GB]Euphoria.S01E03.Made.You.Look.2160p.mkv", index: 0)
+        XCTAssertEqual(english.displayLabel, "S01E03")
+        XCTAssertTrue(english.isExplicit)
+        XCTAssertEqual(english.season, 1)
+        XCTAssertEqual(english.episode, 3)
+
+        XCTAssertEqual(EpisodeOrderResolver.info(for: "第3集.mkv", index: 0).displayLabel, "第 3 集")
+        XCTAssertEqual(EpisodeOrderResolver.info(for: "第十二话.mp4", index: 0).displayLabel, "第 12 话")
+        XCTAssertEqual(EpisodeOrderResolver.info(for: "EP05.mkv", index: 0).displayLabel, "第 5 集")
+        XCTAssertEqual(EpisodeOrderResolver.info(for: "2x04.mkv", index: 0).displayLabel, "S02E04")
+
+        let fallback = EpisodeOrderResolver.info(for: "没有编号的片段.mkv", index: 2)
+        XCTAssertFalse(fallback.isExplicit)
+        XCTAssertEqual(fallback.displayLabel, "第 3 集")
+
+        let names = ["剧.S01E03.mkv", "剧.S01E01.mkv", "剧.S01E02.mkv"]
+        XCTAssertEqual(EpisodeOrderResolver.orderedIndices(forNames: names), [1, 2, 0])
+        XCTAssertNil(EpisodeOrderResolver.orderedIndices(forNames: ["正片.mkv", "花絮.mkv"]))
+        XCTAssertNil(EpisodeOrderResolver.orderedIndices(forNames: ["剧.S01E01.mkv", "花絮.mkv"]))
+    }
+
+    // MARK: - Subtitle classification and matching
+
+    func testSubtitleClassifierAndMatcher() {
+        XCTAssertTrue(MediaFileClassifier.isSubtitleFile(name: "[39.4MB]The.Stranger.S01E02.chs.ass"))
+        XCTAssertTrue(MediaFileClassifier.isSubtitleFile(name: "第3集.srt"))
+        XCTAssertTrue(MediaFileClassifier.isSubtitleFile(name: "subs.srt [1.2MB]"))
+        XCTAssertFalse(MediaFileClassifier.isSubtitleFile(name: "[8.2GB]The.Stranger.S01E01.2160p.mkv"))
+        XCTAssertTrue(MediaFileClassifier.isSidecarFile(name: "poster.jpg"))
+        XCTAssertFalse(MediaFileClassifier.isSidecarFile(name: "movie.iso"))
+        XCTAssertEqual(MediaFileClassifier.sizeLabel(from: "[24.5 GB] 黑道家族.S04E01.mkv"), "24.5 GB")
+        XCTAssertEqual(MediaFileClassifier.sizeLabel(from: "[39.4MB]The.Stranger.S01E02.chs.ass"), "39.4 MB")
+        XCTAssertNil(MediaFileClassifier.sizeLabel(from: "no-size.mkv"))
+
+        let videos = [
+            Episode(name: "[13.6GB]The.Stranger.S01E01.2160p.mkv", episodeID: "v1"),
+            Episode(name: "[39.4MB]The.Stranger.S01E02.chs.ass", episodeID: "s2a"),
+            Episode(name: "[8.2GB]The.Stranger.S01E02.2160p.mkv", episodeID: "v2"),
+            Episode(name: "[8.0GB]The.Stranger.S01E03.2160p.mkv", episodeID: "v3")
+        ]
+        let videoOnly = videos.filter { !MediaFileClassifier.isSubtitleFile(name: $0.name) }
+        let subs = videos.filter { MediaFileClassifier.isSubtitleFile(name: $0.name) }
+        let matched = EpisodeSubtitleMatcher.bestSubtitles(videos: videoOnly, subtitles: subs)
+        XCTAssertNil(matched["v1"])
+        XCTAssertEqual(matched["v2"]?.episodeID, "s2a")
+        XCTAssertNil(matched["v3"])
+
+        let multi = EpisodeSubtitleMatcher.bestSubtitles(
+            videos: [Episode(name: "Show.S01E01.mkv", episodeID: "a")],
+            subtitles: [
+                Episode(name: "Show.S01E01.eng.srt", episodeID: "en"),
+                Episode(name: "Show.S01E01.chs.ass", episodeID: "zh")
+            ]
+        )
+        XCTAssertEqual(multi["a"]?.episodeID, "zh")
+    }
+
     // MARK: - Real-world checks (opt-in)
 
     /// Runs the complete check against the user's example. The .md5 endpoint only returns 32 hex characters, so this

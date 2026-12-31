@@ -12,6 +12,7 @@ struct NodeCallRequest: Codable {
     var route: String?
     var body: JSONValue?
     var timeoutMs: Int?
+    var method: String?
 }
 
 struct NodeCallResponse: Codable {
@@ -91,7 +92,8 @@ actor NodeHostClient {
             api: api,
             route: route,
             body: body,
-            timeoutMs: Int(timeout * 1000)
+            timeoutMs: Int(timeout * 1000),
+            method: "POST"
         )
         do {
             return try await send(payload, using: info)
@@ -176,6 +178,28 @@ actor NodeHostClient {
         }
         let body = Data((decoded.text ?? "").utf8)
         return TransportResponse(status: decoded.status ?? 200, data: body, elapsedMs: elapsed)
+    }
+
+    /// Calls a `/website/api/...` endpoint inside the running CatPaw bundle (credentials, QR login, settings).
+    func requestWebAPI(scriptPath: String, configPath: String?, profileDirectory: String, method: String, path: String, body: JSONValue?, timeout: TimeInterval) async throws -> TransportResponse {
+        let info = try await ensureStarted()
+        let payload = NodeCallRequest(
+            script: scriptPath,
+            config: configPath,
+            profile: profileDirectory,
+            kind: "web",
+            api: nil,
+            route: path,
+            body: body,
+            timeoutMs: Int(timeout * 1000),
+            method: method
+        )
+        do {
+            return try await send(payload, using: info)
+        } catch let failure as SourceFailure where Self.isControlConnectionFailure(failure) {
+            let fresh = try await relisten(from: info)
+            return try await send(payload, using: fresh)
+        }
     }
 
     /// Registers a media URL (and its required headers) with the embedded Node host's loopback media proxy.

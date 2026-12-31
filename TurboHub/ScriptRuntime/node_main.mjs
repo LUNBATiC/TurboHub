@@ -290,6 +290,24 @@ async function handleCall(input) {
     const result = await bundleFetch(instance, '/config', { method: 'GET' }, Number(input.timeoutMs) || 30000, true);
     return { ...result, port: instance.port, warning: instance.warning || undefined };
   }
+  if (input.kind === 'web') {
+    const route = String(input.route || '');
+    if (!/^\/website\/api\/[A-Za-z0-9_./-]*(?:\?[A-Za-z0-9_.=&%:-]*)?$/.test(route)) {
+      return { ok: false, errorKind: 'invalid', error: '无效的配置中心接口请求' };
+    }
+    const method = String(input.method || 'GET').toUpperCase();
+    if (!['GET', 'POST', 'PUT', 'DELETE'].includes(method)) {
+      return { ok: false, errorKind: 'invalid', error: '不支持的配置中心请求方法' };
+    }
+    const timeoutMs = Math.min(60_000, Math.max(3_000, Number(input.timeoutMs) || 25_000));
+    const init = { method, headers: {} };
+    if (input.body !== undefined && input.body !== null && method !== 'GET' && method !== 'DELETE') {
+      init.headers['content-type'] = 'application/json';
+      init.body = JSON.stringify(input.body);
+    }
+    const result = await bundleFetch(instance, route, init, timeoutMs, false);
+    return { ...result, port: instance.port, warning: instance.warning || undefined };
+  }
   const api = String(input.api || '');
   const route = String(input.route || '');
   if (!/^\/[^?#\s]+$/.test(api) || !['init', 'home', 'category', 'search', 'detail', 'play'].includes(route)) {

@@ -5,6 +5,7 @@ import WebKit
 struct SourceCenterWebView: View {
     let url: URL
 
+    @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var isLoading = true
     @State private var loadError: String?
@@ -94,6 +95,9 @@ struct SourceCenterWebView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .preferredColorScheme(.dark)
+        .onDisappear {
+            app.syncSharedCredentialsFromActiveProfile()
+        }
     }
 }
 

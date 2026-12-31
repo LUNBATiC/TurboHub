@@ -54,7 +54,7 @@ struct ExternalPlayersView: View {
                 Text("TurboHub 不做播放内核")
                     .font(.system(size: 15.5, weight: .bold))
                     .foregroundStyle(Color.thText)
-                Text("解析出的地址交给你点选的播放器接管。网盘原画地址往往需要 Cookie、Referer 或特定 User-Agent，而外部播放器的 URL Scheme 无法携带请求头：TurboHub 因此通过本机代理转发，并在播放期间保持后台运行。Infuse 归还时会回传 position；SenPlayer 不回传，只记录打开过的条目。")
+                Text("解析出的地址交给你点选的播放器接管。网盘原画地址往往需要 Cookie、Referer 或特定 User-Agent，而外部播放器的 URL Scheme 无法携带请求头：TurboHub 因此通过本机代理转发，并在播放期间保持后台运行。Infuse 归还时会回传 position；SenPlayer 已附带标准回调参数，返回 position 时也会记录，否则只记录打开过的条目。")
                     .font(.system(size: 12.5))
                     .foregroundStyle(Color.thSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -128,7 +128,7 @@ struct ExternalPlayersView: View {
         case .infuse:
             return "进度回调：支持。x-success 返回 lastPlayedUrl 与 position（秒），TurboHub 据此写入续播位置；不返回状态或时长。支持传入 filename 与起播 position，但 URL Scheme 不支持自定义请求头，因此由 TurboHub 本机代理补上。"
         case .senplayer:
-            return "进度回调：未验证到公开的位置回传字段。TurboHub 只传入 url，只记录打开过的条目，起播位置与请求头都由 TurboHub 本机代理处理。"
+            return "进度回调：未查到官方公开字段；TurboHub 已附带标准 x-callback-url 参数，若播放器返回 position 会自动写入，否则只记录打开过的条目。"
         }
     }
 }

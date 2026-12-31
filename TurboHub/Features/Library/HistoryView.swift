@@ -28,7 +28,7 @@ struct HistoryView: View {
                                 historyCard(entry)
                             }
                         }
-                        Text("Infuse 的公开接口会回传播放位置；SenPlayer 只记录打开过的条目。在没有回调时，TurboHub 不会猜测或补写进度。")
+                        Text("Infuse 的公开接口会回传播放位置；SenPlayer 已附带标准回调参数，返回 position 时记录，否则只记录打开过的条目。TurboHub 不会猜测或补写进度。")
                             .font(.system(size: 11.5))
                             .foregroundStyle(Color.thTertiary)
                             .fixedSize(horizontal: false, vertical: true)

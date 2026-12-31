@@ -2,5 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>TMDB_API_KEY</key>
+	<string>N1ZS+JKcDUuf2+1tpiuKWQ2mTXKm3+NAcdjkXCDL/Ckd535vb+W8JghakvVtJU4reCpK1nHl48i54xbX8A==</string>
 </dict>
 </plist>

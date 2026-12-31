@@ -41,6 +41,17 @@ struct SettingsView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 9) {
+                        SectionCaption(title: "网盘账号")
+                        SettingsCard {
+                            SettingsRow(
+                                icon: "key.horizontal.fill",
+                                title: "网盘账号中心",
+                                subtitle: "扫码或 Cookie 登录夸克、UC、百度、115 等，自动同步到所有猫源"
+                            ) { app.path.append(.cloudAccounts) }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 9) {
                         SectionCaption(title: "片库与同步")
                         SettingsCard {
                             SettingsRow(
