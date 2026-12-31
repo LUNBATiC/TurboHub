@@ -104,6 +104,7 @@ tvOS 工程由 `TurboHubTV/project.yml` 通过 XcodeGen 生成（生成的 `Turb
 
 ```sh
 brew install xcodegen
+swift TurboHubTV/scripts/generate_tvos_icons.swift
 cd TurboHubTV && xcodegen generate && cd ..
 
 xcodebuild -project TurboHubTV/TurboHubTV.xcodeproj -scheme TurboHubTV \
