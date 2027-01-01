@@ -158,14 +158,24 @@ final class TVMetadataHub {
     /// Fetches 豆瓣 / IMDb / 烂番茄 ratings best-effort. Missing platforms simply stay hidden.
     func refreshRatings(item: MediaItem, siteKey: String, originalTitle: String?, imdbID: String?) async {
         let k = key(siteKey: siteKey, itemID: item.id)
-        if let existing = ratings[k], Date().timeIntervalSince(existing.updatedAt) < 60 * 60 * 24 * 7 { return }
+        let existing = ratings[k]
+        let resolvedIMDb = imdbID ?? cache[k]?.imdbID
+        if let existing, Date().timeIntervalSince(existing.updatedAt) < 60 * 60 * 24 * 7 {
+            let complete = existing.douban != nil && existing.imdb != nil && existing.rottentomatoes != nil
+            let hasNewIMDb = existing.imdb == nil && resolvedIMDb != nil
+            if complete || !hasNewIMDb { return }
+        }
         let fetched = await TMDBRatingsFetcher.fetch(
             title: item.title,
             originalTitle: originalTitle ?? cache[k]?.originalTitle,
             year: item.year ?? cache[k]?.year,
-            imdbID: imdbID ?? cache[k]?.imdbID
+            imdbID: resolvedIMDb
         )
-        ratings[k] = fetched
+        ratings[k] = TMDBExtraRatings(
+            douban: fetched.douban ?? existing?.douban,
+            imdb: fetched.imdb ?? existing?.imdb,
+            rottentomatoes: fetched.rottentomatoes ?? existing?.rottentomatoes
+        )
         scheduleRatingsPersist()
         revision &+= 1
     }
