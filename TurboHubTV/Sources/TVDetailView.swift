@@ -381,20 +381,14 @@ struct TVDetailView: View {
                             Button {
                                 selectedLineIndex = index
                             } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(line.name)
-                                        .font(.system(size: 19, weight: .semibold))
-                                        .foregroundStyle(selected ? Color(hex: 0x1D1408) : Color.thText)
-                                        .lineLimit(1)
-                                    Text("\(videoEpisodes(for: line).count) 集")
-                                        .font(.system(size: 14, weight: .medium))
-                                        .foregroundStyle(selected ? Color(hex: 0x1D1408).opacity(0.75) : Color.thSecondary)
-                                }
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 10)
+                                Text(line.name)
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .foregroundStyle(Color.white)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 10)
                             }
-                            .buttonStyle(TVGlassButtonStyle(prominent: true))
-                            .tint(selected ? Color.thAccent : Color.white.opacity(0.10))
+                            .buttonStyle(TVGlassButtonStyle(prominent: selected))
                         }
                     }
                     .padding(.vertical, 4)
