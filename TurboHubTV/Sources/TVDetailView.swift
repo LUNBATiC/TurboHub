@@ -190,15 +190,6 @@ struct TVDetailView: View {
                             .font(.system(size: 20, weight: .semibold))
                     }
                     .buttonStyle(TVGlassButtonStyle())
-                    if let url = session?.websiteURL {
-                        Button {
-                            app.path.append(.webCenter(url))
-                        } label: {
-                            Label("手机打开源设置中心", systemImage: "qrcode")
-                                .font(.system(size: 20, weight: .semibold))
-                        }
-                        .buttonStyle(TVGlassButtonStyle())
-                    }
                 }
                 .padding(.top, 4)
             }
