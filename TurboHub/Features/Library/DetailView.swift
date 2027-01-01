@@ -328,7 +328,8 @@ struct DetailView: View {
             genres = app.tvMetadata.displayGenres(for: currentItem, siteKey: route.siteKey)
         }
         values.append(contentsOf: genres.prefix(3))
-        if values.isEmpty {
+        let hasMetadata = tmdbDetails != nil || app.tvMetadata.cached(siteKey: route.siteKey, itemID: currentItem.id) != nil
+        if values.isEmpty || !hasMetadata {
             if let area = currentItem.area, !area.isEmpty { values.append(area) }
             if let type = currentItem.typeName, !type.isEmpty { values.append(type) }
             if let remarks = currentItem.remarks, !remarks.isEmpty { values.append(remarks) }

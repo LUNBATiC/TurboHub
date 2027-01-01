@@ -484,7 +484,7 @@ final class TVMetadataHub {
         overrideRevision &+= 1
         revision &+= 1
         if refresh, let item = wallEntries[k]?.item {
-            refresh(item: item, siteKey: siteKey)
+            self.refresh(item: item, siteKey: siteKey)
         }
     }
 
