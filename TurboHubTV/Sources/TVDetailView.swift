@@ -22,6 +22,11 @@ struct TVDetailView: View {
     @State private var tmdbDetails: TMDBDetails?
     @State private var tmdbLoading = false
     @State private var didLoad = false
+    @State private var showPosterEditor = false
+    @State private var lastArtworkRevision = 0
+    @State private var launchStatus: String?
+    @State private var launchError: String?
+    @State private var isLaunching = false
 
     private var session: ActiveSession? { app.session }
     private var site: OpenSite? {
@@ -36,8 +41,7 @@ struct TVDetailView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .detail)
-                .ignoresSafeArea()
+            PosterAmbientBackground(posterURL: heroBackdrop, style: .detail)
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 24) {
@@ -47,13 +51,21 @@ struct TVDetailView: View {
                         } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(TVGlassButtonStyle())
                         Spacer()
                         if tmdbLoading {
                             ProgressView()
                                 .tint(Color.thAccent)
                         }
-                        if tmdbDetails != nil {
+                        Button {
+                            showPosterEditor = true
+                        } label: {
+                            Label("海报与 TMDB 资料", systemImage: "sparkles.tv.fill")
+                        }
+                        .buttonStyle(TVGlassButtonStyle())
+                        if app.tvMetadata.isCustomized(siteKey: route.siteKey, itemID: currentItem.id) {
+                            InfoBadge(text: "自定义海报", color: .thAccent)
+                        } else if tmdbDetails != nil {
                             InfoBadge(text: "TMDB 已匹配", color: .thGreen)
                         }
                     }
@@ -72,11 +84,12 @@ struct TVDetailView: View {
                     } else if let detail {
                         hero(detail: detail)
                         actionRow(detail: detail)
+                        creditsSection()
                         linesSection(detail: detail)
                         episodesSection(detail: detail)
                     }
                 }
-                .padding(.horizontal, 66)
+                .padding(.horizontal, 40)
                 .padding(.vertical, 30)
             }
         }
@@ -87,101 +100,250 @@ struct TVDetailView: View {
             didLoad = true
             await loadDetail()
         }
-        .sheet(item: $playbackTarget) { target in
-            TVEpisodePlaybackSheet(route: route, target: target, tmdbDetails: tmdbDetails)
-                .environment(app)
+        .overlay {
+            if let target = playbackTarget {
+                playerChooser(target)
+            }
+        }
+        .sheet(isPresented: $showPosterEditor) {
+            TVPosterEditorView(entry: TVPosterWallEntry(
+                key: app.tvMetadata.key(siteKey: route.siteKey, itemID: currentItem.id),
+                siteKey: route.siteKey,
+                siteName: site?.name,
+                item: currentItem,
+                lastSeenAt: Date()
+            ))
+            .environment(app)
+        }
+        .onChange(of: app.tvMetadata.artworkRevision) { _, revision in
+            guard revision != lastArtworkRevision else { return }
+            lastArtworkRevision = revision
+            if didLoad {
+                Task { await loadTMDBMetadata(for: currentItem) }
+            }
         }
     }
 
     // MARK: - Hero
 
     private func hero(detail: MediaDetail) -> some View {
-        HStack(alignment: .top, spacing: 40) {
-            ZStack {
-                Color.clear
-                    .frame(width: 300, height: 440)
-                    .overlay(
-                        PosterImage(rawURL: tmdbDetails?.posterURL ?? currentItem.poster)
-                    )
+        ZStack(alignment: .bottomLeading) {
+            GeometryReader { geometry in
+                PosterImage(rawURL: heroBackdrop)
+                    .frame(width: geometry.size.width, height: 780)
                     .clipped()
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.20), location: 0.0),
+                        .init(color: .clear, location: 0.24),
+                        .init(color: Color(hex: 0x0E0B12).opacity(0.45), location: 0.58),
+                        .init(color: Color(hex: 0x0E0B12).opacity(0.96), location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
             }
-            .frame(width: 300, height: 440)
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.45), radius: 26, x: 0, y: 14)
+            .frame(height: 780)
+            .clipped()
 
-            VStack(alignment: .leading, spacing: 14) {
-                Text(displayTitle)
-                    .font(.system(size: 50, weight: .heavy))
-                    .foregroundStyle(Color.thText)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 16) {
+                heroTitle
 
-                HStack(spacing: 10) {
-                    if let rating = tmdbDetails?.rating, rating > 0 {
-                        InfoBadge(text: String(format: "TMDB %.1f", rating), color: .thGreen)
-                    }
-                    let tags = tagList(detail: detail)
-                    QualityBadgeRow(tags: tags)
-                }
+                ratingsRow(tags: tagList(detail: detail))
 
                 Text(metadataLine)
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(Color.thSecondary)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(Color.thText.opacity(0.82))
                     .lineLimit(2)
+
+                TVQualityChips(tokens: heroQualityTokens(detail: detail))
 
                 if let overview = synopsisText(detail: detail) {
                     Text(overview)
                         .font(.system(size: 21))
                         .foregroundStyle(Color.thText.opacity(0.86))
                         .lineSpacing(4)
-                        .lineLimit(6)
+                        .lineLimit(4)
                         .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text("站点没有提供简介")
-                        .font(.system(size: 20))
-                        .foregroundStyle(Color.thTertiary)
+                        .frame(maxWidth: 1050, alignment: .leading)
                 }
 
-                if let cast = tmdbDetails?.cast, !cast.isEmpty {
-                    let names = cast.prefix(5).map(\.name).joined(separator: "、")
-                    Text("演职员：\(names)")
-                        .font(.system(size: 18))
-                        .foregroundStyle(Color.thSecondary)
-                        .lineLimit(2)
-                }
-
-                Spacer(minLength: 8)
-
-                HStack(spacing: 12) {
+                HStack(spacing: 14) {
                     if let line = currentLine, let first = orderedVideoEpisodes(for: line).first {
                         Button {
-                            playbackTarget = TVEpisodePlaybackTarget(
+                            presentPlayerChooser(TVEpisodePlaybackTarget(
                                 line: line,
                                 episode: first,
                                 item: currentItem,
                                 orderIndex: 0
-                            )
+                            ))
                         } label: {
                             Label("播放 \(EpisodeOrderResolver.info(for: first.name, index: 0).displayLabel)", systemImage: "play.fill")
-                                .font(.system(size: 22, weight: .bold))
+                                .font(.system(size: 23, weight: .bold))
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(TVGlassButtonStyle(prominent: true))
                     }
+                    Button {
+                        showPosterEditor = true
+                    } label: {
+                        Label("海报与 TMDB 资料", systemImage: "sparkles.tv.fill")
+                            .font(.system(size: 20, weight: .semibold))
+                    }
+                    .buttonStyle(TVGlassButtonStyle())
                     if let url = session?.websiteURL {
                         Button {
                             app.path.append(.webCenter(url))
                         } label: {
                             Label("手机打开源设置中心", systemImage: "qrcode")
+                                .font(.system(size: 20, weight: .semibold))
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(TVGlassButtonStyle())
                     }
                 }
+                .padding(.top, 4)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 44)
+            .padding(.bottom, 34)
+        }
+        .frame(height: 780)
+        .padding(.horizontal, -40)
+        .padding(.top, -22)
+    }
+
+    private var heroTitle: some View {
+        let logo = app.tvMetadata.displayLogoURL(for: currentItem, siteKey: route.siteKey) ?? tmdbDetails?.logoURL
+        return Group {
+            if let logo, let url = ImageURL.resolve(logo, origin: nil) {
+                AsyncImage(url: url) { phase in
+                    if case .success(let image) = phase {
+                        image.resizable().scaledToFit()
+                    } else {
+                        Text(displayTitle)
+                            .font(.system(size: 62, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.55), radius: 12, x: 0, y: 4)
+                    }
+                }
+                .frame(maxWidth: 560, maxHeight: 150, alignment: .leading)
+                .shadow(color: .black.opacity(0.5), radius: 12, x: 0, y: 4)
+            } else {
+                Text(displayTitle)
+                    .font(.system(size: 62, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.55), radius: 12, x: 0, y: 4)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func ratingsRow(tags: [String]) -> some View {
+        let extra = app.tvMetadata.ratings(for: route.siteKey, itemID: currentItem.id)
+        let tmdb = app.tvMetadata.displayRating(for: currentItem, siteKey: route.siteKey) ?? tmdbDetails?.rating
+        return HStack(spacing: 10) {
+            if let douban = extra?.douban, douban > 0 {
+                ratingChip(label: "豆瓣", value: String(format: "%.1f", douban), color: .thGreen)
+            }
+            if let tmdb, tmdb > 0 {
+                ratingChip(label: "TMDB", value: String(format: "%.1f", tmdb), color: .thGreen)
+            }
+            if let imdb = extra?.imdb, imdb > 0 {
+                ratingChip(label: "IMDb", value: String(format: "%.1f", imdb), color: .thAccent)
+            }
+            if let rt = extra?.rottentomatoes {
+                ratingChip(label: "烂番茄", value: "\(rt)%", color: rt >= 60 ? .thGreen : .thRed)
+            }
+            QualityBadgeRow(tags: tags)
+        }
+    }
+
+    private func ratingChip(label: String, value: String, color: Color) -> some View {
+        HStack(spacing: 6) {
+            Text(label)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.thSecondary)
+            Text(value)
+                .font(.system(size: 19, weight: .heavy))
+                .foregroundStyle(color)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 38)
+        .background(Color.white.opacity(0.08), in: Capsule(style: .continuous))
+        .overlay(Capsule(style: .continuous).strokeBorder(color.opacity(0.55), lineWidth: 0.9))
+    }
+
+    private func playerChooser(_ target: TVEpisodePlaybackTarget) -> some View {
+        ZStack {
+            Color.black.opacity(0.64).ignoresSafeArea()
+            VStack(spacing: 20) {
+                Text("选择播放器")
+                    .font(.system(size: 36, weight: .bold))
+                    .foregroundStyle(Color.thText)
+                Text("\(target.item.title) · \(EpisodeOrderResolver.info(for: target.episode.name, index: target.orderIndex).displayLabel) · \(target.line.name)")
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(Color.thSecondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                TVQualityChips(tokens: TVMediaQualityParser.parse(target.episode.name + " " + target.line.name + " " + target.item.title), compact: true, limit: 6)
+                HStack(spacing: 18) {
+                    ForEach(ExternalPlayerID.allCases) { player in
+                        let installed = ExternalPlayerAdapter.isInstalled(player)
+                        Button {
+                            Task { await launchPlayback(player: player, target: target) }
+                        } label: {
+                            VStack(spacing: 10) {
+                                Image(systemName: player.iconName)
+                                    .font(.system(size: 38, weight: .semibold))
+                                    .foregroundStyle(installed ? Color.thAccent : Color.thSecondary)
+                                Text(player.displayName)
+                                    .font(.system(size: 24, weight: .bold))
+                                    .foregroundStyle(Color.thText)
+                                Text(installed ? "已安装" : "未检测到")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(installed ? Color.thGreen : Color.thTertiary)
+                            }
+                            .frame(width: 200, height: 176)
+                            .glassCard(radius: 24, tint: Color(hex: 0x2A2038), tintOpacity: 0.72)
+                            .tvFocusLift(radius: 24, scale: 1.05)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isLaunching)
+                    }
+                }
+                if let launchStatus {
+                    HStack(spacing: 10) {
+                        ProgressView().tint(Color.thAccent)
+                        Text(launchStatus)
+                            .font(.system(size: 20, weight: .medium))
+                            .foregroundStyle(Color.thAccent)
+                    }
+                }
+                if let launchError {
+                    Text(launchError)
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(Color.thRed)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 760)
+                }
+                Button(isLaunching ? "正在交接…" : "取消") {
+                    playbackTarget = nil
+                    launchError = nil
+                    launchStatus = nil
+                }
+                .buttonStyle(TVGlassButtonStyle())
+                .disabled(isLaunching)
+            }
+            .padding(34)
+            .frame(maxWidth: 980)
+            .glassCard(radius: 32, tint: Color(hex: 0x1A1424), tintOpacity: 0.88)
+            .padding(40)
+        }
+        .onExitCommand {
+            if !isLaunching {
+                playbackTarget = nil
+                launchError = nil
+                launchStatus = nil
+            }
         }
     }
 
@@ -231,7 +393,7 @@ struct TVDetailView: View {
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 10)
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(TVGlassButtonStyle(prominent: true))
                             .tint(selected ? Color.thAccent : Color.white.opacity(0.10))
                         }
                     }
@@ -295,8 +457,9 @@ struct TVDetailView: View {
         let thumbnail = tmdbEpisode?.stillURL ?? currentItem.poster
         let title = (tmdbEpisode?.title?.isEmpty == false) ? tmdbEpisode!.title! : episode.name
         let bottom = tmdbEpisode?.runtime.flatMap { $0 > 0 ? "\($0) 分钟" : nil } ?? MediaFileClassifier.sizeLabel(from: episode.name)
+        let quality = TVMediaQualityParser.parse(episode.name + " " + line.name + " " + currentItem.title)
         return Button {
-            playbackTarget = TVEpisodePlaybackTarget(line: line, episode: episode, item: currentItem, orderIndex: orderIndex)
+            presentPlayerChooser(TVEpisodePlaybackTarget(line: line, episode: episode, item: currentItem, orderIndex: orderIndex))
         } label: {
             VStack(alignment: .leading, spacing: 10) {
                 ZStack(alignment: .bottomLeading) {
@@ -333,6 +496,8 @@ struct TVDetailView: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
 
+                TVQualityChips(tokens: quality, compact: true, limit: 4)
+
                 HStack(spacing: 8) {
                     if let entry {
                         if entry.completed == true {
@@ -364,7 +529,107 @@ struct TVDetailView: View {
 
     // MARK: - Derived
 
+    private var heroPoster: String? {
+        app.tvMetadata.posterURL(for: currentItem, siteKey: route.siteKey) ?? tmdbDetails?.posterURL
+    }
+
+    private var heroBackdrop: String? {
+        app.tvMetadata.backdropURL(for: currentItem, siteKey: route.siteKey) ?? tmdbDetails?.backdropURL ?? currentItem.poster
+    }
+
+    private func heroQualityTokens(detail: MediaDetail) -> [String] {
+        var parts = [currentItem.title, currentItem.remarks ?? ""]
+        if let line = currentLine {
+            parts.append(line.name)
+            if let first = orderedVideoEpisodes(for: line).first {
+                parts.append(first.name)
+            }
+        }
+        return TVMediaQualityParser.parse(parts.joined(separator: " "))
+    }
+
+    private func presentPlayerChooser(_ target: TVEpisodePlaybackTarget) {
+        launchError = nil
+        launchStatus = nil
+        isLaunching = false
+        playbackTarget = target
+    }
+
+    private func creditsSection() -> some View {
+        let cast = tmdbDetails?.cast ?? []
+        let directors = (tmdbDetails?.crew ?? []).filter { member in
+            let job = (member.job ?? "").lowercased()
+            let dept = (member.department ?? "").lowercased()
+            return job == "director" || dept == "directing"
+        }
+        var seenDirectors: Set<Int> = []
+        let uniqueDirectors = directors.filter { seenDirectors.insert($0.id).inserted }
+        if cast.isEmpty && uniqueDirectors.isEmpty { return AnyView(EmptyView()) }
+        return AnyView(VStack(alignment: .leading, spacing: 16) {
+            if !uniqueDirectors.isEmpty {
+                Text("导演")
+                    .font(.system(size: 28, weight: .bold))
+                    .foregroundStyle(Color.thText)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(uniqueDirectors) { member in
+                            creditCard(name: member.name, role: member.job ?? "导演", profileURL: member.profileURL)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            if !cast.isEmpty {
+                Text("演员")
+                    .font(.system(size: 28, weight: .bold))
+                    .foregroundStyle(Color.thText)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(cast) { member in
+                            creditCard(name: member.name, role: member.character, profileURL: member.profileURL)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        })
+    }
+
+    private func creditCard(name: String, role: String?, profileURL: String?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack {
+                Color.white.opacity(0.06)
+                if let profileURL {
+                    PosterImage(rawURL: profileURL)
+                } else {
+                    Text(String(name.prefix(1)))
+                        .font(.system(size: 40, weight: .bold))
+                        .foregroundStyle(Color.thAccent.opacity(0.8))
+                }
+            }
+            .frame(width: 128, height: 164)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+            Text(name)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Color.thText)
+                .lineLimit(2)
+                .frame(width: 128, alignment: .leading)
+            if let role, !role.isEmpty {
+                Text(role)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Color.thSecondary)
+                    .lineLimit(2)
+                    .frame(width: 128, alignment: .leading)
+            }
+        }
+        .padding(10)
+        .glassCard(radius: 20, tint: Color(hex: 0x2A2038), tintOpacity: 0.62)
+    }
+
     private var displayTitle: String {
+        let resolved = app.tvMetadata.displayTitle(for: currentItem, siteKey: route.siteKey)
+        if !resolved.isEmpty { return resolved }
         if let title = tmdbDetails?.title, !title.isEmpty { return title }
         return currentItem.title
     }
@@ -372,10 +637,12 @@ struct TVDetailView: View {
     private var metadataLine: String {
         var parts: [String] = []
         if let name = site?.name, !name.isEmpty { parts.append(name) }
-        if let year = tmdbDetails?.year ?? currentItem.year, !year.isEmpty { parts.append(year) }
+        if let year = app.tvMetadata.displayYear(for: currentItem, siteKey: route.siteKey) ?? tmdbDetails?.year ?? currentItem.year, !year.isEmpty { parts.append(year) }
         if let type = currentItem.typeName, !type.isEmpty { parts.append(type) }
         if let area = currentItem.area, !area.isEmpty { parts.append(area) }
-        if let genres = tmdbDetails?.genres, !genres.isEmpty { parts.append(genres.prefix(3).joined(separator: " / ")) }
+        let genres = app.tvMetadata.displayGenres(for: currentItem, siteKey: route.siteKey)
+        if !genres.isEmpty { parts.append(genres.prefix(3).joined(separator: " / ")) }
+        else if let genres = tmdbDetails?.genres, !genres.isEmpty { parts.append(genres.prefix(3).joined(separator: " / ")) }
         return parts.isEmpty ? "来自站点详情" : parts.joined(separator: " · ")
     }
 
@@ -387,6 +654,9 @@ struct TVDetailView: View {
     }
 
     private func synopsisText(detail: MediaDetail) -> String? {
+        if let overview = app.tvMetadata.displayOverview(for: currentItem, siteKey: route.siteKey), !overview.isEmpty {
+            return overview
+        }
         if let overview = tmdbDetails?.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !overview.isEmpty {
             return overview
         }
@@ -441,9 +711,11 @@ struct TVDetailView: View {
             detail = result
             if selectedLineIndex >= result.lines.count { selectedLineIndex = 0 }
             isLoading = false
+            app.tvMetadata.register(item: result.item, siteKey: route.siteKey, siteName: site.name)
             let elapsed = Int(Date().timeIntervalSince(started) * 1000)
             app.log(.success, stage: "详情", message: "已读取 \(result.item.title)", detail: "\(site.name) · \(result.lines.count) 条线路 · \(elapsed) ms")
             Task { await loadTMDBMetadata(for: result.item) }
+            Task { await app.tvMetadata.refreshRatings(item: result.item, siteKey: route.siteKey, originalTitle: nil, imdbID: nil) }
         } catch {
             let failure = (error as? SourceFailure) ?? SourceFailure(kind: .transport, title: "读取详情失败", message: error.readableMessage, retryable: true)
             self.error = failure
@@ -454,7 +726,7 @@ struct TVDetailView: View {
 
     @MainActor
     private func loadTMDBMetadata(for item: MediaItem) async {
-        guard TMDBService.hasAPIKey else {
+        guard app.tvMetadata.selection(siteKey: route.siteKey, itemID: item.id) != nil || TMDBService.hasAPIKey else {
             tmdbDetails = nil
             return
         }
@@ -462,10 +734,8 @@ struct TVDetailView: View {
         defer { tmdbLoading = false }
         let videoCount = detail?.lines.map { videoEpisodes(for: $0).count }.max() ?? 1
         let preferTV = videoCount > 1 || (item.typeName?.contains("剧") ?? false) || item.title.contains("季") || item.title.contains("集")
-        var selection: TMDBSelection?
-        if let saved = TMDBMatchStore.selection(rootURL: app.repository.rootURL, siteKey: route.siteKey, itemID: item.id) {
-            selection = saved
-        } else {
+        var selection = app.tvMetadata.selection(siteKey: route.siteKey, itemID: item.id)
+        if selection == nil {
             selection = await TMDBService.autoMatch(title: item.title, year: item.year, preferTV: preferTV)
         }
         guard let selection else {
@@ -476,9 +746,193 @@ struct TVDetailView: View {
         let details = await TMDBService.fetchDetails(selection: selection, season: season)
         if let details, details.mediaType == "tv", details.episodes.isEmpty,
            let firstSeason = details.seasons.first(where: { $0.seasonNumber > 0 })?.seasonNumber, firstSeason != season {
-            tmdbDetails = await TMDBService.fetchDetails(selection: selection, season: firstSeason)
+            let fallback = await TMDBService.fetchDetails(selection: selection, season: firstSeason)
+            tmdbDetails = fallback
+            if let fallback {
+                app.tvMetadata.importDetails(fallback, item: item, siteKey: route.siteKey, manualSelection: false)
+            }
         } else {
             tmdbDetails = details
+            if let details {
+                app.tvMetadata.importDetails(details, item: item, siteKey: route.siteKey, manualSelection: false)
+            }
+        }
+        let loaded = fallbackOrDetails(details)
+        await app.tvMetadata.refreshRatings(
+            item: item,
+            siteKey: route.siteKey,
+            originalTitle: loaded?.originalTitle,
+            imdbID: loaded?.imdbID
+        )
+    }
+
+    private func fallbackOrDetails(_ details: TMDBDetails?) -> TMDBDetails? {
+        tmdbDetails ?? details
+    }
+
+    // MARK: - Direct third-party playback
+
+    @MainActor
+    private func launchPlayback(player: ExternalPlayerID, target: TVEpisodePlaybackTarget) async {
+        guard !isLaunching else { return }
+        guard let session else {
+            launchError = "当前没有已连接的媒体库"
+            return
+        }
+        guard let site = session.sites.first(where: { $0.key == route.siteKey }) ?? session.selectedSite else {
+            launchError = "找不到条目所属的站点，请返回后重试"
+            return
+        }
+        guard ExternalPlayerAdapter.isInstalled(player) else {
+            launchError = "未检测到 \(player.displayName)。请先在 Apple TV 安装该播放器。"
+            return
+        }
+        isLaunching = true
+        launchError = nil
+        launchStatus = "正在向站点解析播放地址…"
+        defer {
+            isLaunching = false
+            launchStatus = nil
+        }
+        do {
+            let resolution = try await session.client.play(site: site, flag: target.line.flag, episodeID: target.episode.episodeID)
+            guard let option = resolution.primaryOption else {
+                throw SourceFailure(kind: .protocolViolation, title: "播放接口没有返回地址", message: "站点返回了空地址列表")
+            }
+            let effectiveRoute = MediaRoute(siteKey: route.siteKey, item: target.item)
+            let start = app.resumePosition(for: effectiveRoute, line: target.line, episode: target.episode)
+            let filename = playbackFilename(for: option, target: target, format: resolution.format)
+            if player == .rex {
+                let proxy = try await app.makePlaybackProxyURL(target: option.url, headers: resolution.headers, filename: filename)
+                let order = EpisodeOrderResolver.info(for: target.episode.name, index: target.orderIndex)
+                var episode = RexBridge.Episode(
+                    id: UUID().uuidString,
+                    name: order.displayLabel,
+                    season: order.season,
+                    number: order.episode,
+                    url: proxy.absoluteString,
+                    headers: [:]
+                )
+                if let subtitle = matchedSubtitles(for: target.line)[target.episode.episodeID] {
+                    launchStatus = "正在解析外挂字幕…"
+                    let subtitleResolution = await resolveSubtitlePlay(
+                        client: session.client,
+                        site: site,
+                        flag: target.line.flag,
+                        episodeID: subtitle.episodeID
+                    )
+                    episode.subtitleURL = await registerSubtitleProxy(
+                        for: subtitle,
+                        resolution: subtitleResolution,
+                        site: site,
+                        target: target
+                    )
+                }
+                let task = RexBridge.PlaybackTask(
+                    title: target.item.title,
+                    poster: nil,
+                    libraryName: nil,
+                    siteName: site.name,
+                    lineName: target.line.name,
+                    synopsis: nil,
+                    startPosition: start,
+                    headers: [:],
+                    episodes: [episode]
+                )
+                launchStatus = "正在发送给 Rex 桥接模块…"
+                let outcome = await app.launchRex(
+                    task: task,
+                    route: effectiveRoute,
+                    line: target.line,
+                    episode: target.episode,
+                    optionName: option.name == "默认" ? target.line.name : option.name
+                )
+                switch outcome {
+                case .success:
+                    playbackTarget = nil
+                case .failure(let message):
+                    launchError = message
+                }
+                return
+            }
+            launchStatus = "正在创建本机播放代理…"
+            let handoffURL: String
+            if resolution.isWebPage {
+                handoffURL = option.url
+            } else {
+                do {
+                    let proxyURL = try await app.makePlaybackProxyURL(
+                        target: option.url,
+                        headers: resolution.headers,
+                        filename: filename
+                    )
+                    handoffURL = proxyURL.absoluteString
+                } catch {
+                    if resolution.headers.isEmpty {
+                        handoffURL = option.url
+                    } else {
+                        throw error
+                    }
+                }
+            }
+            var handoff = PlayerHandoffItem(
+                episode: target.episode,
+                mediaURL: handoffURL,
+                sourceURL: option.url,
+                filename: filename,
+                optionName: option.name == "默认" ? target.line.name : option.name,
+                startPosition: start
+            )
+            if player == .infuse, let subtitle = matchedSubtitles(for: target.line)[target.episode.episodeID] {
+                launchStatus = "正在解析外挂字幕…"
+                let subtitleResolution = await resolveSubtitlePlay(
+                    client: session.client,
+                    site: site,
+                    flag: target.line.flag,
+                    episodeID: subtitle.episodeID
+                )
+                if let subtitleURL = await registerSubtitleProxy(
+                    for: subtitle,
+                    resolution: subtitleResolution,
+                    site: site,
+                    target: target
+                ) {
+                    handoff.subtitleURL = subtitleURL
+                }
+            }
+            launchStatus = "正在交给 \(player.displayName)…"
+            let outcome = await app.launchPlayer(player: player, queue: [handoff], route: effectiveRoute, line: target.line)
+            switch outcome {
+            case .success:
+                playbackTarget = nil
+            case .failure(let message):
+                launchError = message
+            }
+        } catch {
+            launchError = ((error as? SourceFailure) ?? SourceFailure(kind: .transport, title: "解析播放地址失败", message: error.readableMessage)).localizedSummary
+        }
+    }
+
+    private func playbackFilename(for option: PlayOption, target: TVEpisodePlaybackTarget, format: String?) -> String {
+        let base = "\(target.item.title) - \(target.episode.name)"
+        let ext = PlaybackLinkResolver.suggestedExtension(url: option.url, filenameHint: target.episode.name, format: format)
+        return PlaybackLinkResolver.sanitizedFilename(base: base, extension: ext)
+    }
+
+    private func resolveSubtitlePlay(client: OpenAPIClient, site: OpenSite, flag: String, episodeID: String) async -> PlayResolution? {
+        try? await client.play(site: site, flag: flag, episodeID: episodeID)
+    }
+
+    private func registerSubtitleProxy(for subtitle: Episode, resolution: PlayResolution?, site: OpenSite, target: TVEpisodePlaybackTarget) async -> String? {
+        guard let resolution, !resolution.isWebPage, let option = resolution.primaryOption else { return nil }
+        let ext = MediaFileClassifier.subtitleExtension(of: subtitle.name) ?? "srt"
+        let filename = PlaybackLinkResolver.sanitizedFilename(base: "\(target.item.title) - \(subtitle.name)", extension: ext)
+        do {
+            let proxyURL = try await app.makePlaybackProxyURL(target: option.url, headers: resolution.headers, filename: filename)
+            return proxyURL.absoluteString
+        } catch {
+            app.log(.warning, stage: "外挂字幕", message: "外挂字幕代理创建失败", detail: error.readableMessage)
+            return nil
         }
     }
 
@@ -505,7 +959,7 @@ struct TVDetailView: View {
     }
 }
 
-// MARK: - Episode detail & playback sheet
+// MARK: - Legacy playback sheet (kept for reference, no longer presented)
 
 struct TVEpisodePlaybackSheet: View {
     let route: MediaRoute
@@ -559,7 +1013,7 @@ struct TVEpisodePlaybackSheet: View {
                 VStack(alignment: .leading, spacing: 22) {
                     HStack {
                         Button("关闭") { dismiss() }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(TVGlassButtonStyle())
                         Spacer()
                     }
 
@@ -687,7 +1141,7 @@ struct TVEpisodePlaybackSheet: View {
                     } label: {
                         Label("用手机打开源设置中心", systemImage: "qrcode")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(TVGlassButtonStyle(prominent: true))
                 }
             case .ready:
                 if options.count > 1 {
@@ -697,7 +1151,7 @@ struct TVEpisodePlaybackSheet: View {
                                 Button(option.name) {
                                     selectedOptionIndex = index
                                 }
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(TVGlassButtonStyle(prominent: true))
                                 .tint(selectedOptionIndex == index ? Color.thAccent : Color.white.opacity(0.12))
                                 .foregroundStyle(selectedOptionIndex == index ? Color(hex: 0x1D1408) : Color.thText)
                             }

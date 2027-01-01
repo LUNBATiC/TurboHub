@@ -18,7 +18,7 @@ struct TVSettingsView: View {
                         } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(TVGlassButtonStyle())
                         Spacer()
                     }
                     VStack(alignment: .leading, spacing: 6) {
@@ -101,8 +101,10 @@ struct TVSettingsView: View {
             }
             .padding(22)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard(radius: 26, tint: Color(hex: 0x231C30), tintOpacity: 0.62)
+            .tvFocusLift(radius: 26, scale: 1.025)
         }
-        .buttonStyle(.card)
+        .buttonStyle(.plain)
     }
 }
 
@@ -125,7 +127,7 @@ struct TVSourcesView: View {
                         Button { dismiss() } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(TVGlassButtonStyle())
                         Spacer()
                         Button {
                             companion.refreshPairingAddress()
@@ -133,7 +135,7 @@ struct TVSourcesView: View {
                         } label: {
                             Label("手机扫码添加来源", systemImage: "qrcode")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(TVGlassButtonStyle(prominent: true))
                     }
                     Text("媒体库与来源")
                         .font(.system(size: 44, weight: .bold))
@@ -216,13 +218,13 @@ struct TVSourcesView: View {
                     Button("设为当前") {
                         Task { await app.activateLibrary(id: library.id) }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(TVGlassButtonStyle(prominent: true))
                 }
                 if active {
                     Button("刷新") {
                         Task { await app.refreshActiveLibrary() }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(TVGlassButtonStyle())
                 }
                 Button(pendingDeleteID == library.id ? "再按一次确认删除" : "删除") {
                     if pendingDeleteID == library.id {
@@ -232,7 +234,7 @@ struct TVSourcesView: View {
                         pendingDeleteID = library.id
                     }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(TVGlassButtonStyle())
             }
         }
         .padding(20)
@@ -270,21 +272,21 @@ struct TVCloudAccountsView: View {
                         Button { dismiss() } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(TVGlassButtonStyle())
                         Spacer()
                         Button {
                             Task { await reload() }
                         } label: {
                             Label("刷新状态", systemImage: "arrow.clockwise")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(TVGlassButtonStyle())
                         Button {
                             companion.refreshPairingAddress()
                             showPairing = true
                         } label: {
                             Label("手机填写 Cookie", systemImage: "qrcode")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(TVGlassButtonStyle(prominent: true))
                     }
                     Text("网盘账号")
                         .font(.system(size: 44, weight: .bold))
@@ -292,6 +294,8 @@ struct TVCloudAccountsView: View {
                     Text("扫码登录或用手机填写 Cookie，一次登录即可同步到所有猫源。凭据只保存在 Apple TV 本机。")
                         .font(.system(size: 21))
                         .foregroundStyle(Color.thSecondary)
+
+                    pinnedSourceCard
 
                     if runtimeLibrary == nil {
                         Text("先添加一个猫源订阅，才能借用它的配置中心登录网盘。")
@@ -345,6 +349,55 @@ struct TVCloudAccountsView: View {
         }
     }
 
+    private var pinnedSourceCard: some View {
+        let catPawLibraries = app.libraries.filter { $0.kind == .catPaw }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("网盘登录使用的猫源")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(Color.thText)
+                Spacer()
+                Text("固定后始终使用它的账号登录接口，不随首页站点切换")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Color.thSecondary)
+            }
+            if catPawLibraries.isEmpty {
+                Text("还没有猫源。先在手机配对页添加 9280 猫源或其它猫源，再回来固定登录源。")
+                    .font(.system(size: 18))
+                    .foregroundStyle(Color.thSecondary)
+            } else {
+                ForEach(catPawLibraries) { library in
+                    let pinned = app.pinnedCloudLibraryID == library.id
+                    HStack(spacing: 14) {
+                        Image(systemName: pinned ? "pin.fill" : "pin")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(pinned ? Color.thAccent : Color.thSecondary)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(library.displayName)
+                                .font(.system(size: 21, weight: .semibold))
+                                .foregroundStyle(Color.thText)
+                            Text(library.hostLabel)
+                                .font(.system(size: 14, design: .monospaced))
+                                .foregroundStyle(Color.thTertiary)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        if pinned { InfoBadge(text: "已固定", color: .thGreen) }
+                        Button(pinned ? "取消固定" : "固定为登录源") {
+                            app.setPinnedCloudLibrary(pinned ? nil : library.id)
+                        }
+                        .buttonStyle(TVGlassButtonStyle())
+                    }
+                    .padding(14)
+                    .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+            }
+        }
+        .padding(22)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(radius: 24)
+    }
+
     private func providerCard(_ provider: TVCloudProvider, data: JSONValue) -> some View {
         let configured = provider.isConfigured(in: data)
         return VStack(alignment: .leading, spacing: 12) {
@@ -372,14 +425,14 @@ struct TVCloudAccountsView: View {
                     Button(busyProvider == provider ? "正在获取…" : "在电视上显示二维码") {
                         Task { await startLogin(provider, qrProvider: qrProvider) }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(TVGlassButtonStyle(prominent: true))
                     .disabled(busyProvider != nil)
                 }
                 Button("手机填写") {
                     companion.refreshPairingAddress()
                     showPairing = true
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(TVGlassButtonStyle())
             }
         }
         .padding(20)
@@ -442,7 +495,7 @@ struct TVMetadataSettingsView: View {
                         Button { dismiss() } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(TVGlassButtonStyle())
                         Spacer()
                         Button {
                             companion.refreshPairingAddress()
@@ -450,7 +503,7 @@ struct TVMetadataSettingsView: View {
                         } label: {
                             Label("用手机填写 TMDB Key", systemImage: "qrcode")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(TVGlassButtonStyle(prominent: true))
                     }
                     Text("影片元数据")
                         .font(.system(size: 44, weight: .bold))
@@ -477,7 +530,7 @@ struct TVMetadataSettingsView: View {
                                 TMDBKeyStore.clear()
                                 app.showBanner("已清除本机 TMDB API Key", kind: .info)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(TVGlassButtonStyle())
                         }
                     }
                     .padding(26)
@@ -511,7 +564,7 @@ struct TVExternalPlayersView: View {
                         Button { dismiss() } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(TVGlassButtonStyle())
                         Spacer()
                     }
                     Text("外部播放器")
@@ -577,12 +630,12 @@ struct TVDiagnosticsView: View {
                         Button { dismiss() } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(TVGlassButtonStyle())
                         Spacer()
                         Button("清空日志") {
                             app.clearDiagnostics()
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(TVGlassButtonStyle())
                     }
                     Text("诊断日志")
                         .font(.system(size: 44, weight: .bold))
@@ -651,7 +704,7 @@ struct TVHistoryView: View {
                         Button { dismiss() } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(TVGlassButtonStyle())
                         Spacer()
                     }
                     Text("观看历史")
@@ -723,7 +776,7 @@ struct TVAboutView: View {
                         Button { dismiss() } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(TVGlassButtonStyle())
                         Spacer()
                     }
                     Text("关于 TurboHub")

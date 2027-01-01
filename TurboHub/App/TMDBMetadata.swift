@@ -8,6 +8,55 @@ struct TMDBSelection: Codable, Equatable {
     var mediaType: String
 }
 
+/// Poster/backdrop/logo data resolved from TMDB for one library item.
+/// The TV app keeps these on disk so a poster wall can be painted before the site answers.
+struct TMDBCachedMetadata: Codable, Equatable {
+    var selection: TMDBSelection
+    var title: String
+    var originalTitle: String?
+    var mediaType: String
+    var year: String?
+    var rating: Double?
+    var overview: String?
+    var posterURL: String?
+    var backdropURL: String?
+    var logoURL: String?
+    var genres: [String]
+    var posterCandidates: [String]
+    var backdropCandidates: [String]
+    var imdbID: String? = nil
+    var doubanRating: Double? = nil
+    var imdbRating: Double? = nil
+    var rtRating: Int? = nil
+    var ratingsUpdatedAt: Date? = nil
+    var updatedAt: Date
+
+    var isTV: Bool { mediaType == "tv" }
+}
+
+/// User-made artwork/matching overrides. A poster pasted or picked by hand always wins over TMDB's own choice.
+struct TMDBOverride: Codable, Equatable {
+    var selection: TMDBSelection?
+    var posterURL: String?
+    var backdropURL: String?
+    var title: String?
+    var overview: String?
+    var updatedAt: Date = Date()
+
+    var hasCustomArtwork: Bool {
+        [posterURL, backdropURL].contains { value in
+            guard let value else { return false }
+            return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    var isEmpty: Bool {
+        selection == nil && !hasCustomArtwork &&
+            (title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) &&
+            (overview?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    }
+}
+
 struct TMDBSearchResult: Identifiable, Equatable {
     let id: Int
     let mediaType: String
@@ -38,10 +87,165 @@ struct TMDBEpisode: Identifiable, Equatable {
     var id: String { "\(seasonNumber)|\(episodeNumber)" }
 }
 
+// MARK: - Extra ratings (豆瓣 / IMDb / 烂番茄)
+
+struct TMDBExtraRatings: Codable, Equatable {
+    var douban: Double?
+    var imdb: Double?
+    var rottentomatoes: Int?
+    var updatedAt: Date = Date()
+
+    var isEmpty: Bool { douban == nil && imdb == nil && rottentomatoes == nil }
+}
+
+enum TMDBRatingsFetcher {
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 10
+        config.timeoutIntervalForResource = 16
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }()
+
+    private static let ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+
+    static func fetch(title: String, originalTitle: String?, year: String?, imdbID: String?) async -> TMDBExtraRatings {
+        async let douban = doubanRating(title: title, originalTitle: originalTitle, year: year)
+        async let imdb = imdbRating(imdbID: imdbID)
+        async let rt = rottentomatoesRating(title: originalTitle ?? title, year: year)
+        return await TMDBExtraRatings(douban: douban, imdb: imdb, rottentomatoes: rt)
+    }
+
+    // MARK: Douban
+
+    private static func doubanRating(title: String, originalTitle: String?, year: String?) async -> Double? {
+        let queries = [TMDBService.cleanTitle(title), originalTitle ?? "", title].filter { !$0.isEmpty }
+        for query in queries {
+            guard let escaped = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                  let url = URL(string: "https://movie.douban.com/j/subject_suggest?q=\(escaped)"),
+                  let json = await getJSON(url, headers: ["Referer": "https://movie.douban.com/", "User-Agent": ua]),
+                  let entries = json.array else { continue }
+            let normalizedYear = year?.isEmpty == false ? year : nil
+            let normalized = normalize(query)
+            let matched = entries.first { entry in
+                let entryYear = entry["year"]?.text ?? ""
+                let entryTitle = normalize(entry["title"]?.text ?? "")
+                let entrySub = normalize(entry["sub_title"]?.text ?? "")
+                let titleMatches = entryTitle == normalized || entrySub == normalized || normalized.contains(entryTitle) || entryTitle.contains(normalized)
+                let yearMatches = normalizedYear == nil || entryYear == normalizedYear
+                return titleMatches && yearMatches
+            } ?? entries.first { entry in
+                normalize(entry["title"]?.text ?? "") == normalized
+            }
+            guard let id = matched?["id"]?.text, !id.isEmpty else { continue }
+            if let abstract = await getJSON(
+                URL(string: "https://movie.douban.com/j/subject_abstract?subject_id=\(id)")!,
+                headers: ["Referer": "https://movie.douban.com/", "User-Agent": ua]
+            ), let rate = abstract["subject"]?["rate"]?.text, let value = Double(rate), value > 0 {
+                return value
+            }
+            return nil
+        }
+        return nil
+    }
+
+    // MARK: IMDb
+
+    private static func imdbRating(imdbID: String?) async -> Double? {
+        guard let imdbID, imdbID.hasPrefix("tt") else { return nil }
+        guard let url = URL(string: "https://api.graphql.imdb.com/") else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(ua, forHTTPHeaderField: "User-Agent")
+        request.setValue("imdb-web-next", forHTTPHeaderField: "x-imdb-client-name")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "query": "query { title(id: \"\(imdbID)\") { ratingsSummary { aggregateRating } } }"
+        ])
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let json = try? JSONValue.parse(data) else { return nil }
+            return json["data"]?["title"]?["ratingsSummary"]?["aggregateRating"]?.double
+        } catch { return nil }
+    }
+
+    // MARK: Rotten Tomatoes
+
+    private static func rottentomatoesRating(title: String, year: String?) async -> Int? {
+        let cleaned = TMDBService.cleanTitle(title)
+        guard !cleaned.isEmpty, let escaped = cleaned.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let searchURL = URL(string: "https://www.rottentomatoes.com/search?search=\(escaped)") else { return nil }
+        guard let html = await getText(searchURL, headers: ["User-Agent": ua]) else { return nil }
+        let slugs = matches(#"/m/([a-z0-9_]+)"#, in: html)
+        for slug in unique(slugs).prefix(3) {
+            guard let pageURL = URL(string: "https://www.rottentomatoes.com/m/\(slug)"),
+                  let page = await getText(pageURL, headers: ["User-Agent": ua]) else { continue }
+            if let score = matches(#""scorePercent"\s*:\s*"(\d+)%""#, in: page).first, let value = Int(score) {
+                return value
+            }
+            if let score = matches(#"(\d+)%\s*Tomatometer"#, in: page).first, let value = Int(score) {
+                return value
+            }
+        }
+        return nil
+    }
+
+    // MARK: Helpers
+
+    private static func getJSON(_ url: URL, headers: [String: String]) async -> JSONValue? {
+        guard let data = await getData(url, headers: headers) else { return nil }
+        return try? JSONValue.parse(data)
+    }
+
+    private static func getText(_ url: URL, headers: [String: String]) async -> String? {
+        guard let data = await getData(url, headers: headers) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func getData(_ url: URL, headers: [String: String]) async -> Data? {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return nil }
+            return data
+        } catch { return nil }
+    }
+
+    private static func matches(_ pattern: String, in text: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return regex.matches(in: text, options: [], range: range).compactMap { match in
+            guard match.numberOfRanges > 1, let r = Range(match.range(at: 1), in: text) else { return nil }
+            return String(text[r])
+        }
+    }
+
+    private static func unique(_ values: [String]) -> [String] {
+        var seen: Set<String> = []
+        return values.filter { seen.insert($0).inserted }
+    }
+
+    private static func normalize(_ text: String) -> String {
+        text.lowercased().replacingOccurrences(of: #"[^a-z0-9\u4e00-\u9fa5]"#, with: "", options: .regularExpression)
+    }
+}
+
 struct TMDBCastMember: Identifiable, Equatable {
     let id: Int
     let name: String
     let character: String?
+    let profileURL: String?
+}
+
+struct TMDBCrewMember: Identifiable, Equatable {
+    let id: Int
+    let name: String
+    let department: String?
+    let job: String?
     let profileURL: String?
 }
 
@@ -61,6 +265,10 @@ struct TMDBDetails: Equatable {
     let selectedSeason: Int
     let episodes: [TMDBEpisode]
     let cast: [TMDBCastMember]
+    let crew: [TMDBCrewMember]
+    let imdbID: String?
+    let posterCandidates: [String]
+    let backdropCandidates: [String]
 
     func episode(number: Int) -> TMDBEpisode? {
         episodes.first { $0.episodeNumber == number }
@@ -74,14 +282,24 @@ enum TMDBMatchStore {
         rootURL.appendingPathComponent("TMDB", isDirectory: true).appendingPathComponent("matches.json")
     }
 
+    static func matchesFileURL(rootURL: URL) -> URL {
+        fileURL(rootURL: rootURL)
+    }
+
     private static func key(siteKey: String, itemID: String) -> String {
         "\(siteKey)|\(itemID)"
     }
 
+    static func all(rootURL: URL) -> [String: TMDBSelection] {
+        loadAll(rootURL: rootURL)
+    }
+
     static func selection(rootURL: URL, siteKey: String, itemID: String) -> TMDBSelection? {
-        guard let data = try? Data(contentsOf: fileURL(rootURL: rootURL)),
-              let dict = try? JSONDecoder().decode([String: TMDBSelection].self, from: data) else { return nil }
-        return dict[key(siteKey: siteKey, itemID: itemID)]
+        if let override = TMDBOverrideStore.override(rootURL: rootURL, siteKey: siteKey, itemID: itemID),
+           let selected = override.selection {
+            return selected
+        }
+        return loadAll(rootURL: rootURL)[key(siteKey: siteKey, itemID: itemID)]
     }
 
     static func save(_ selection: TMDBSelection, rootURL: URL, siteKey: String, itemID: String) {
@@ -94,6 +312,18 @@ enum TMDBMatchStore {
         var dict = loadAll(rootURL: rootURL)
         dict.removeValue(forKey: key(siteKey: siteKey, itemID: itemID))
         write(dict, rootURL: rootURL)
+        // The manual match lives in the override file for the TV poster editor; drop just that field and keep
+        // any custom poster the user picked by hand.
+        if var override = TMDBOverrideStore.override(rootURL: rootURL, siteKey: siteKey, itemID: itemID),
+           override.selection != nil {
+            override.selection = nil
+            override.updatedAt = Date()
+            if override.isEmpty {
+                TMDBOverrideStore.clear(rootURL: rootURL, siteKey: siteKey, itemID: itemID)
+            } else {
+                TMDBOverrideStore.save(override, rootURL: rootURL, siteKey: siteKey, itemID: itemID)
+            }
+        }
     }
 
     private static func loadAll(rootURL: URL) -> [String: TMDBSelection] {
@@ -108,6 +338,83 @@ enum TMDBMatchStore {
         if let data = try? JSONEncoder().encode(dict) {
             try? data.write(to: url, options: .atomic)
         }
+    }
+}
+
+// MARK: - Custom poster / artwork overrides
+
+enum TMDBOverrideStore {
+    static func key(siteKey: String, itemID: String) -> String {
+        "\(siteKey)|\(itemID)"
+    }
+
+    static func fileURL(rootURL: URL) -> URL {
+        rootURL.appendingPathComponent("TMDB", isDirectory: true).appendingPathComponent("overrides.json")
+    }
+
+    static func all(rootURL: URL) -> [String: TMDBOverride] {
+        guard let data = try? Data(contentsOf: fileURL(rootURL: rootURL)),
+              let dict = try? JSONDecoder().decode([String: TMDBOverride].self, from: data) else { return [:] }
+        return dict
+    }
+
+    static func override(rootURL: URL, siteKey: String, itemID: String) -> TMDBOverride? {
+        all(rootURL: rootURL)[key(siteKey: siteKey, itemID: itemID)]
+    }
+
+    static func save(_ override: TMDBOverride, rootURL: URL, siteKey: String, itemID: String) {
+        var dict = all(rootURL: rootURL)
+        dict[key(siteKey: siteKey, itemID: itemID)] = override
+        write(dict, rootURL: rootURL)
+    }
+
+    static func clear(rootURL: URL, siteKey: String, itemID: String) {
+        var dict = all(rootURL: rootURL)
+        dict.removeValue(forKey: key(siteKey: siteKey, itemID: itemID))
+        write(dict, rootURL: rootURL)
+    }
+
+    static func clearAll(rootURL: URL) {
+        try? FileManager.default.removeItem(at: fileURL(rootURL: rootURL))
+    }
+
+    private static func write(_ dict: [String: TMDBOverride], rootURL: URL) {
+        let url = fileURL(rootURL: rootURL)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(dict) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+}
+
+// MARK: - TMDB metadata cache
+
+enum TMDBMetadataCache {
+    static func fileURL(rootURL: URL) -> URL {
+        rootURL.appendingPathComponent("TMDB", isDirectory: true).appendingPathComponent("cache.json")
+    }
+
+    static func all(rootURL: URL) -> [String: TMDBCachedMetadata] {
+        guard let data = try? Data(contentsOf: fileURL(rootURL: rootURL)),
+              let dict = try? JSONDecoder().decode([String: TMDBCachedMetadata].self, from: data) else { return [:] }
+        return dict
+    }
+
+    static func write(_ dict: [String: TMDBCachedMetadata], rootURL: URL) {
+        let url = fileURL(rootURL: rootURL)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(dict) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    static func clearAll(rootURL: URL) {
+        try? FileManager.default.removeItem(at: fileURL(rootURL: rootURL))
+
+    }
+
+    static func isFresh(_ entry: TMDBCachedMetadata, maxAge: TimeInterval = 60 * 60 * 24 * 30) -> Bool {
+        Date().timeIntervalSince(entry.updatedAt) < maxAge
     }
 }
 
@@ -220,7 +527,8 @@ enum TMDBService {
         let detailPath = "/\(selection.mediaType)/\(selection.id)"
         let items = [
             URLQueryItem(name: "language", value: "zh-CN"),
-            URLQueryItem(name: "append_to_response", value: "images,credits")
+            URLQueryItem(name: "append_to_response", value: "images,credits,external_ids"),
+            URLQueryItem(name: "include_image_language", value: "zh,en,null")
         ]
         guard let json = await request(path: detailPath, queryItems: items) else { return nil }
         let title = json["title"]?.text ?? json["name"]?.text ?? ""
@@ -232,12 +540,22 @@ enum TMDBService {
         let backdropPath = json["backdrop_path"]?.text ?? images?["backdrops"]?.array?.first?["file_path"]?.text
         let posterPath = json["poster_path"]?.text
         let genres = (json["genres"]?.array ?? []).compactMap { $0["name"]?.text }
-        let cast = ((json["credits"]?["cast"]?.array ?? []).prefix(16)).compactMap { member -> TMDBCastMember? in
+        let cast = (json["credits"]?["cast"]?.array ?? []).compactMap { member -> TMDBCastMember? in
             guard let id = member["id"]?.int, let name = member["name"]?.text else { return nil }
             return TMDBCastMember(
                 id: id,
                 name: name,
                 character: member["character"]?.text,
+                profileURL: imageURL(path: member["profile_path"]?.text, width: "w185")
+            )
+        }
+        let crew = (json["credits"]?["crew"]?.array ?? []).compactMap { member -> TMDBCrewMember? in
+            guard let id = member["id"]?.int, let name = member["name"]?.text else { return nil }
+            return TMDBCrewMember(
+                id: id,
+                name: name,
+                department: member["department"]?.text,
+                job: member["job"]?.text,
                 profileURL: imageURL(path: member["profile_path"]?.text, width: "w185")
             )
         }
@@ -286,7 +604,81 @@ enum TMDBService {
             seasons: seasons,
             selectedSeason: chosenSeason,
             episodes: episodes,
-            cast: cast
+            cast: cast,
+            crew: crew,
+            imdbID: json["imdb_id"]?.text ?? json["external_ids"]?["imdb_id"]?.text,
+            posterCandidates: (images?["posters"]?.array ?? []).compactMap { imageURL(path: $0["file_path"]?.text, width: "w780") },
+            backdropCandidates: (images?["backdrops"]?.array ?? []).compactMap { imageURL(path: $0["file_path"]?.text, width: "w1280") }
+        )
+    }
+
+    /// Lightweight metadata for poster walls: no seasons, episodes or credits, but every poster/backdrop image.
+    static func fetchSummaryMetadata(selection: TMDBSelection) async -> TMDBCachedMetadata? {
+        let items = [
+            URLQueryItem(name: "language", value: "zh-CN"),
+            URLQueryItem(name: "append_to_response", value: "images"),
+            URLQueryItem(name: "include_image_language", value: "zh,en,null")
+        ]
+        guard let json = await request(path: "/\(selection.mediaType)/\(selection.id)", queryItems: items) else { return nil }
+        return summaryMetadata(from: json, selection: selection)
+    }
+
+    static func resolveSummaryMetadata(title: String, year: String?, preferTV: Bool, selection: TMDBSelection? = nil) async -> TMDBCachedMetadata? {
+        let chosen: TMDBSelection?
+        if let selection {
+            chosen = selection
+        } else {
+            chosen = await autoMatch(title: title, year: year, preferTV: preferTV)
+        }
+        guard let chosen else { return nil }
+        return await fetchSummaryMetadata(selection: chosen)
+    }
+
+    static func summaryMetadata(from details: TMDBDetails) -> TMDBCachedMetadata {
+        TMDBCachedMetadata(
+            selection: details.selection,
+            title: details.title,
+            originalTitle: details.originalTitle,
+            mediaType: details.mediaType,
+            year: details.year,
+            rating: details.rating,
+            overview: details.overview,
+            posterURL: details.posterURL,
+            backdropURL: details.backdropURL,
+            logoURL: details.logoURL,
+            genres: details.genres,
+            posterCandidates: details.posterCandidates,
+            backdropCandidates: details.backdropCandidates,
+            imdbID: details.imdbID,
+            updatedAt: Date()
+        )
+    }
+
+    private static func summaryMetadata(from json: JSONValue, selection: TMDBSelection) -> TMDBCachedMetadata? {
+        let title = json["title"]?.text ?? json["name"]?.text ?? ""
+        guard !title.isEmpty else { return nil }
+        let date = json["release_date"]?.text ?? json["first_air_date"]?.text ?? ""
+        let images = json["images"]?.object
+        let logos = images?["logos"]?.array ?? []
+        let zhLogos = logos.filter { ($0["iso_639_1"]?.text ?? "") == "zh" || ($0["iso_639_1"]?.text ?? "") == "en" }
+        let logoPath = (zhLogos.first ?? logos.first)?["file_path"]?.text
+        let backdropPath = json["backdrop_path"]?.text ?? images?["backdrops"]?.array?.first?["file_path"]?.text
+        return TMDBCachedMetadata(
+            selection: selection,
+            title: title,
+            originalTitle: json["original_title"]?.text ?? json["original_name"]?.text,
+            mediaType: selection.mediaType,
+            year: date.count >= 4 ? String(date.prefix(4)) : nil,
+            rating: json["vote_average"]?.double,
+            overview: json["overview"]?.text,
+            posterURL: imageURL(path: json["poster_path"]?.text, width: "w500"),
+            backdropURL: imageURL(path: backdropPath, width: "w1280"),
+            logoURL: imageURL(path: logoPath, width: "w500"),
+            genres: (json["genres"]?.array ?? []).compactMap { $0["name"]?.text },
+            posterCandidates: (images?["posters"]?.array ?? []).compactMap { imageURL(path: $0["file_path"]?.text, width: "w780") },
+            backdropCandidates: (images?["backdrops"]?.array ?? []).compactMap { imageURL(path: $0["file_path"]?.text, width: "w1280") },
+            imdbID: json["imdb_id"]?.text ?? json["external_ids"]?["imdb_id"]?.text,
+            updatedAt: Date()
         )
     }
 

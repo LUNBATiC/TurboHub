@@ -149,6 +149,7 @@
       </label>
       <div class="actions">
         <button class="btn" id="inspectBtn">检测来源</button>
+        <button class="btn secondary" id="preset9280Btn" type="button">填入 9280 猫源（推荐）</button>
       </div>
     </div>
     <div id="inspectResult"></div>
@@ -461,6 +462,15 @@ async function handleLibraryAction(action, id, name) {
 // MARK: Inspect & add source
 
 $("inspectBtn").addEventListener("click", startInspect);
+const preset9280 = $("preset9280Btn");
+if (preset9280) {
+  preset9280.addEventListener("click", () => {
+    $("inspectInput").value = "https://9280.kstore.vip/cat/index.js.md5";
+    $("inspectMode").value = "catpaw";
+    $("inspectInput").focus();
+    toast("已填入 9280 猫源，点击“检测来源”确认指纹后添加");
+  });
+}
 
 async function startInspect() {
   const input = $("inspectInput").value.trim();

@@ -96,7 +96,7 @@ struct TVPairingPanel: View {
                 Button("重新获取配对地址") {
                     companion.refreshPairingAddress()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(TVGlassButtonStyle(prominent: true))
             } else {
                 ProgressView()
                     .tint(Color.thAccent)
@@ -133,7 +133,7 @@ struct TVPairingSheet: View {
                     Button("关闭") {
                         dismiss()
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(TVGlassButtonStyle())
                 }
                 .padding(.horizontal, 80)
                 .padding(.vertical, 40)
@@ -203,7 +203,7 @@ struct TVCloudQRLoginOverlay: View {
                     Button("关闭") {
                         companion.clearQRLogin()
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(TVGlassButtonStyle())
                 } else {
                     HStack(spacing: 12) {
                         if !succeeded {
@@ -227,7 +227,7 @@ struct TVCloudQRLoginOverlay: View {
                                 Task { await app.cancelCloudLogin(taskId: taskID) }
                             }
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(TVGlassButtonStyle())
                     }
                 }
             }
@@ -296,7 +296,7 @@ struct TVPhoneCenterView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     HStack {
                         Button("返回") { dismiss() }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(TVGlassButtonStyle())
                         Spacer()
                     }
                     Text("源设置中心")
@@ -334,7 +334,7 @@ struct TVPhoneCenterView: View {
                                 Button("重新获取配对地址") {
                                     companion.refreshPairingAddress()
                                 }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(TVGlassButtonStyle())
                             }
                             .padding(26)
                             .glassCard(radius: 26)

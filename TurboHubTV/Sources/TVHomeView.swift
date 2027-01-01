@@ -8,12 +8,17 @@ struct TVHomeView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .home)
-                .ignoresSafeArea()
+            TVHomeAmbientBackground()
 
             if let session = app.session, app.activationError == nil {
                 browseContent(session: session)
                     .environment(\.posterOrigin, session.posterOrigin)
+                    .task(id: session.items.map(\.id).joined(separator: "|")) {
+                        app.tvMetadata.register(items: session.items, siteKey: session.selectedSite?.key ?? "", siteName: session.selectedSiteName)
+                        if let homeItems = session.home?.items {
+                            app.tvMetadata.register(items: homeItems, siteKey: session.selectedSite?.key ?? "", siteName: session.selectedSiteName)
+                        }
+                    }
             } else if let failure = app.activationError {
                 VStack(spacing: 20) {
                     TVFailureCard(
@@ -28,12 +33,12 @@ struct TVHomeView: View {
                     )
                     HStack(spacing: 14) {
                         Button("手机扫码配置") { showPairing = true }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(TVGlassButtonStyle(prominent: true))
                         Button("打开配对页") {
                             companion.refreshPairingAddress()
                             showPairing = true
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(TVGlassButtonStyle())
                     }
                 }
                 .padding(.horizontal, 100)
@@ -57,12 +62,20 @@ struct TVHomeView: View {
                 await session.loadSelectedSite()
             }
         }
-        .sheet(isPresented: $showSitePicker) {
-            if let session = app.session {
-                TVSitePickerSheet(session: session)
-                    .environment(app)
+        .ignoresSafeArea(.container, edges: .horizontal)
+        .disabled(showSitePicker)
+        .overlay(alignment: .topLeading) {
+            if showSitePicker, let session = app.session {
+                ZStack(alignment: .topLeading) {
+                    Color.black.opacity(0.36).ignoresSafeArea()
+                    TVSitePickerSheet(session: session, isOpen: $showSitePicker)
+                        .padding(.leading, 12).padding(.vertical, 8)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                }
+                .onExitCommand { showSitePicker = false }
             }
         }
+        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: showSitePicker)
         .sheet(isPresented: $showPairing) {
             TVPairingSheet()
                 .environment(companion)
@@ -73,7 +86,7 @@ struct TVHomeView: View {
     private func browseContent(session: ActiveSession) -> some View {
         VStack(spacing: 0) {
             header(session: session)
-                .padding(.horizontal, 66)
+                .padding(.horizontal, 40)
                 .padding(.top, 28)
                 .padding(.bottom, 16)
 
@@ -105,9 +118,9 @@ struct TVHomeView: View {
                         .foregroundStyle(Color.thSecondary)
                     HStack(spacing: 14) {
                         Button("切换站点") { showSitePicker = true }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(TVGlassButtonStyle(prominent: true))
                         Button("刷新") { Task { await app.refreshActiveLibrary() } }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(TVGlassButtonStyle())
                     }
                 }
                 Spacer()
@@ -119,7 +132,7 @@ struct TVHomeView: View {
                         }
                         posterGrid(session: session)
                     }
-                    .padding(.horizontal, 66)
+                    .padding(.horizontal, 40)
                     .padding(.bottom, 56)
                 }
             }
@@ -147,35 +160,42 @@ struct TVHomeView: View {
             } label: {
                 Label("切换站点", systemImage: "square.stack.3d.up.fill")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(TVGlassButtonStyle())
+
+             Button {
+                app.path.append(.posterWall)
+            } label: {
+                Label("海报墙", systemImage: "rectangle.grid.3x2.fill")
+            }
+            .buttonStyle(TVGlassButtonStyle())
 
             Button {
                 app.path.append(.search)
             } label: {
                 Label("搜索", systemImage: "magnifyingglass")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(TVGlassButtonStyle())
 
             Button {
                 showPairing = true
             } label: {
                 Label("手机配置", systemImage: "qrcode")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(TVGlassButtonStyle())
 
             Button {
                 Task { await app.refreshActiveLibrary() }
             } label: {
                 Label("刷新", systemImage: "arrow.clockwise")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(TVGlassButtonStyle())
 
             Button {
                 app.path.append(.settings)
             } label: {
                 Label("设置", systemImage: "gearshape.fill")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(TVGlassButtonStyle())
         }
     }
 
@@ -189,12 +209,16 @@ struct TVHomeView: View {
                     } label: {
                         Text(category.name)
                             .font(.system(size: 20, weight: .semibold))
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 9)
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 10)
+                            .background(
+                                Color.white.opacity(selected ? 0.11 : 0.05),
+                                in: Capsule(style: .continuous)
+                            )
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(selected ? Color.thAccent : Color.white.opacity(0.12))
-                    .foregroundStyle(selected ? Color(hex: 0x1D1408) : Color.thText)
+                    .buttonStyle(.plain)
+                    .tvFocusLift(radius: 24, scale: 1.06)
                 }
             }
             .padding(.vertical, 4)
@@ -223,9 +247,9 @@ struct TVHomeView: View {
                     Button {
                         app.path.append(.detail(MediaRoute(siteKey: siteKey, item: item)))
                     } label: {
-                        PosterCard(item: item, large: true)
+                        TVPosterCard(item: item, siteKey: siteKey)
                     }
-                    .buttonStyle(.card)
+                    .buttonStyle(.plain)
                 }
             }
             if session.hasMore {
@@ -239,7 +263,7 @@ struct TVHomeView: View {
                             .padding(.horizontal, 26)
                             .padding(.vertical, 8)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(TVGlassButtonStyle(prominent: true))
                     .disabled(session.isLoadingMore)
                     Spacer()
                 }
@@ -256,67 +280,76 @@ struct TVHomeView: View {
 
 struct TVSitePickerSheet: View {
     let session: ActiveSession
+    @Binding var isOpen: Bool
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ZStack {
-            AmbientBackground(style: .settings)
-                .ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 18) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("切换站点")
-                            .font(.system(size: 36, weight: .bold))
-                            .foregroundStyle(Color.thText)
-                        Text("选择后电视首页会加载该站点")
-                            .font(.system(size: 19))
-                            .foregroundStyle(Color.thSecondary)
-                    }
-                    Spacer()
-                    Button("关闭") { dismiss() }
-                        .buttonStyle(.bordered)
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("切换站点")
+                        .font(.system(size: 36, weight: .bold))
+                        .foregroundStyle(Color.thText)
+                    Text("选择后电视首页会加载该站点")
+                        .font(.system(size: 19))
+                        .foregroundStyle(Color.thSecondary)
                 }
-                ScrollView(showsIndicators: false) {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 16)], spacing: 16) {
-                        ForEach(session.sites) { site in
-                            Button {
-                                Task {
-                                    await app.chooseSite(site)
-                                    dismiss()
-                                }
-                            } label: {
-                                HStack(spacing: 12) {
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        Text(site.name)
-                                            .font(.system(size: 22, weight: .semibold))
-                                            .foregroundStyle(Color.thText)
-                                            .lineLimit(1)
-                                        Text(site.key)
-                                            .font(.system(size: 14, design: .monospaced))
-                                            .foregroundStyle(Color.thTertiary)
-                                            .lineLimit(1)
-                                    }
-                                    Spacer(minLength: 8)
-                                    if site.id == session.selectedSiteID {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .font(.system(size: 24, weight: .semibold))
-                                            .foregroundStyle(Color.thGreen)
-                                    }
-                                }
-                                .padding(18)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .buttonStyle(.card)
-                        }
-                    }
-                    .padding(.bottom, 30)
-                }
+                Spacer()
+                Button("关闭") { isOpen = false }
+                    .buttonStyle(TVGlassButtonStyle())
             }
-            .padding(.horizontal, 60)
-            .padding(.vertical, 34)
+            ScrollView(showsIndicators: false) {
+                LazyVGrid(columns: [GridItem(.flexible())], spacing: 12) {
+                    ForEach(session.sites) { site in
+                        Button {
+                            Task {
+                                await app.chooseSite(site)
+                                isOpen = false
+                            }
+                        } label: {
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(site.name)
+                                        .font(.system(size: 22, weight: .semibold))
+                                        .foregroundStyle(Color.thText)
+                                        .lineLimit(1)
+                                    Text(site.key)
+                                        .font(.system(size: 14, design: .monospaced))
+                                        .foregroundStyle(Color.thTertiary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 8)
+                                if site.id == session.selectedSiteID {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 24, weight: .semibold))
+                                        .foregroundStyle(Color.thGreen)
+                                }
+                            }
+                            .padding(18)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .glassCard(radius: 18, tint: Color(hex: 0x372342), tintOpacity: 0.68)
+                            .tvFocusLift(radius: 18, scale: 1.025)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 8)
+            }
         }
-        .preferredColorScheme(.dark)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 28)
+        .frame(width: 560)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .background(
+            LinearGradient(colors: [Color(hex: 0x3F2852).opacity(0.90), Color(hex: 0x241D36).opacity(0.90), Color(hex: 0x202A3C).opacity(0.88)], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 30, style: .continuous)
+        )
+        .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
+        .shadow(color: .black.opacity(0.54), radius: 34, x: 12, y: 18)
+        .padding(.vertical, 20)
+        .padding(.leading, 12)
     }
 }
 
@@ -334,7 +367,7 @@ struct TVSearchView: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 14) {
                     Button("返回") { dismiss() }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(TVGlassButtonStyle())
                     Text("搜索")
                         .font(.system(size: 36, weight: .bold))
                         .foregroundStyle(Color.thText)
@@ -356,7 +389,7 @@ struct TVSearchView: View {
                         .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .onSubmit { submit() }
                     Button("搜索") { submit() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(TVGlassButtonStyle(prominent: true))
                         .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .padding(.horizontal, 66)
@@ -388,14 +421,14 @@ struct TVSearchView: View {
                                 Text("找到 \(session.searchItems.count) 个条目")
                                     .font(.system(size: 18, weight: .medium))
                                     .foregroundStyle(Color.thSecondary)
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 280), spacing: 26)], spacing: 28) {
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 280), spacing: 24)], spacing: 28) {
                                     ForEach(session.searchItems) { item in
                                         Button {
                                             app.path.append(.detail(MediaRoute(siteKey: session.selectedSite?.key ?? "", item: item)))
                                         } label: {
-                                            PosterCard(item: item, large: true)
+                                            TVPosterCard(item: item, siteKey: session.selectedSite?.key ?? "")
                                         }
-                                        .buttonStyle(.card)
+                                        .buttonStyle(.plain)
                                     }
                                 }
                                 if session.searchPage < session.searchPageCount {
@@ -404,16 +437,19 @@ struct TVSearchView: View {
                                         Button(session.searchLoadingMore ? "正在加载…" : "加载更多") {
                                             Task { await session.loadMoreSearch() }
                                         }
-                                        .buttonStyle(.borderedProminent)
+                                        .buttonStyle(TVGlassButtonStyle(prominent: true))
                                         .disabled(session.searchLoadingMore)
                                         Spacer()
                                     }
                                 }
                             }
-                            .padding(.horizontal, 66)
+                            .padding(.horizontal, 42)
                             .padding(.bottom, 50)
                         }
                         .environment(\.posterOrigin, session.posterOrigin)
+                        .task(id: session.searchItems.map(\.id).joined(separator: "|")) {
+                            app.tvMetadata.register(items: session.searchItems, siteKey: session.selectedSite?.key ?? "", siteName: session.selectedSiteName)
+                        }
                     }
                 } else {
                     Spacer()

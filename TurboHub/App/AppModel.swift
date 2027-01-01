@@ -11,6 +11,9 @@ struct MediaRoute: Hashable {
 
 enum AppRoute: Hashable {
     case search
+    #if os(tvOS)
+    case posterWall
+    #endif
     case settings
     case libraries
     case externalPlayers
@@ -76,6 +79,7 @@ struct CloudLoginPollResult {
 @Observable
 final class AppModel {
     let repository: LibraryRepository
+    let tvMetadata: TVMetadataHub
 
     var libraries: [MediaLibrary]
     var activeLibraryID: UUID?
@@ -90,13 +94,17 @@ final class AppModel {
     var activationError: SourceFailure?
     var didBootstrap = false
 
+    var pinnedCloudLibraryID: UUID?
+
     @ObservationIgnored private var pendingPlayback: [String: [PendingPlaybackEntry]] = [:]
     @ObservationIgnored private var pendingPlaybackOrder: [String] = []
 
     private static let activeLibraryKey = "TurboHub.activeLibraryID"
+    private static let pinnedCloudLibraryKey = "TurboHub.pinnedCloudLibraryID"
 
     init(repository: LibraryRepository = LibraryRepository(rootURL: LibraryRepository.defaultRootURL())) {
         self.repository = repository
+        self.tvMetadata = TVMetadataHub(rootURL: repository.rootURL)
         self.libraries = repository.loadLibraries()
         self.history = repository.loadHistory()
         self.diagnostics = repository.loadDiagnostics()
@@ -106,6 +114,20 @@ final class AppModel {
         } else if let first = libraries.first {
             activeLibraryID = first.id
             persistActiveLibrary(first.id)
+        }
+        if let pinned = UserDefaults.standard.string(forKey: Self.pinnedCloudLibraryKey).flatMap(UUID.init(uuidString:)),
+           libraries.contains(where: { $0.id == pinned && $0.kind == .catPaw }) {
+            pinnedCloudLibraryID = pinned
+        }
+    }
+
+    func setPinnedCloudLibrary(_ id: UUID?) {
+        if let id, libraries.contains(where: { $0.id == id && $0.kind == .catPaw }) {
+            pinnedCloudLibraryID = id
+            UserDefaults.standard.set(id.uuidString, forKey: Self.pinnedCloudLibraryKey)
+        } else {
+            pinnedCloudLibraryID = nil
+            UserDefaults.standard.removeObject(forKey: Self.pinnedCloudLibraryKey)
         }
     }
 
@@ -586,6 +608,7 @@ final class AppModel {
 
     func deleteLibrary(id: UUID) async {
         guard let index = libraries.firstIndex(where: { $0.id == id }) else { return }
+        if pinnedCloudLibraryID == id { setPinnedCloudLibrary(nil) }
         let removed = libraries[index]
         let wasActive = activeLibraryID == id
         if removed.kind == .catPaw {
@@ -1064,6 +1087,10 @@ final class AppModel {
     }
 
     func cloudRuntimeLibrary() -> MediaLibrary? {
+        if let pinned = libraries.first(where: { $0.id == pinnedCloudLibraryID && $0.kind == .catPaw }),
+           repository.loadBundle(for: pinned.id) != nil {
+            return pinned
+        }
         if let current = session?.library, current.kind == .catPaw, repository.loadBundle(for: current.id) != nil {
             return current
         }
@@ -1079,10 +1106,16 @@ final class AppModel {
     /// show a web config centre without it, so the account page asks a capable source instead of failing with a raw
     /// 404 from whichever source happens to be active.
     func cloudCredentialLibrary() -> MediaLibrary? {
+        if let pinned = libraries.first(where: { $0.id == pinnedCloudLibraryID && $0.kind == .catPaw }),
+           repository.loadBundle(for: pinned.id) != nil {
+            return pinned
+        }
         let capable = cloudRuntimeLibraries.filter { library in
             guard let bundle = repository.loadBundle(for: library.id),
                   let script = String(data: bundle.scriptData, encoding: .utf8) else { return false }
-            return script.contains("/website/api/credentials")
+            // Loader shells (like the 9280 cat source) download the real bundle at runtime, so they do not contain
+            // the account route in the small local script yet still serve it once running.
+            return script.contains("/website/api/credentials") || script.contains("catpaw-shell")
         }
         if let session, session.library.kind == .catPaw, capable.contains(where: { $0.id == session.libraryID }) {
             return session.library

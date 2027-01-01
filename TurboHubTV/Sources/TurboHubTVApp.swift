@@ -99,6 +99,8 @@ struct TVRouteDestination: View {
             TVSourcesView()
         case .search:
             TVSearchView()
+        case .posterWall:
+            TVPosterWallView()
         case .cloudAccounts:
             TVCloudAccountsView()
         case .metadata:
@@ -207,11 +209,11 @@ struct TVFailureCard: View {
             HStack(spacing: 14) {
                 if let retry {
                     Button("重试", action: retry)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(TVGlassButtonStyle(prominent: true))
                 }
                 if let secondaryTitle, let secondaryAction {
                     Button(secondaryTitle, action: secondaryAction)
-                        .buttonStyle(.bordered)
+                        .buttonStyle(TVGlassButtonStyle())
                 }
             }
         }

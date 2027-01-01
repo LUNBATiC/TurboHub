@@ -42,13 +42,21 @@ struct AmbientBackground: View {
 
     var body: some View {
         GeometryReader { proxy in
-            ZStack {
-                Color(hex: 0x0D0A12)
+        ZStack {
+                Color(hex: 0x0B0911)
+                // A muted, multi-tone frosted-glass backdrop: plum, indigo and warm amber stay behind the content.
                 MeshGradient(width: 3, height: 3, points: points, colors: colors)
-                    .frame(width: proxy.size.width * 1.25, height: proxy.size.height * 1.25)
-                    .blur(radius: 26)
+                    .frame(width: proxy.size.width * 1.32, height: proxy.size.height * 1.32)
+                    .blur(radius: 48)
+                    .opacity(0.84)
                     .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
-                Color.black.opacity(style == .connect ? 0.20 : 0.14)
+                RadialGradient(
+                    colors: [Color.white.opacity(0.06), .clear],
+                    center: .topLeading,
+                    startRadius: 0,
+                    endRadius: max(proxy.size.width, proxy.size.height) * 0.95
+                )
+                Color.black.opacity(style == .connect ? 0.26 : 0.22)
             }
         }
         .ignoresSafeArea()
@@ -131,12 +139,25 @@ struct GlassCardModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .background(tint.opacity(tintOpacity), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .background(
+                LinearGradient(
+                    colors: [tint.opacity(tintOpacity), tint.opacity(tintOpacity * 0.72), Color(hex: 0x30243C).opacity(0.34)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                in: RoundedRectangle(cornerRadius: radius, style: .continuous)
+            )
+            .overlay(alignment: .top) {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.24), Color.white.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                    .padding(0.5)
+                    .allowsHitTesting(false)
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(Color.white.opacity(strokeOpacity), lineWidth: 0.8)
             )
-            .shadow(color: .black.opacity(0.22), radius: 16, x: 0, y: 10)
+            .shadow(color: .black.opacity(0.30), radius: 20, x: 0, y: 12)
     }
 }
 

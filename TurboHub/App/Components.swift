@@ -35,7 +35,7 @@ struct PosterImage: View {
 
     var body: some View {
         if let url = ImageURL.resolve(rawURL, origin: origin) {
-            AsyncImage(url: url, transaction: Transaction(animation: nil)) { phase in
+            AsyncImage(url: url, transaction: Transaction(animation: .easeInOut(duration: 0.28))) { phase in
                 switch phase {
                 case .success(let image):
                     image.resizable().scaledToFill()
@@ -105,10 +105,15 @@ struct PosterCard: View {
         .clipShape(RoundedRectangle(cornerRadius: large ? 20 : 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: large ? 20 : 16, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.7)
+                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8)
         )
-        .shadow(color: .black.opacity(0.28), radius: 12, x: 0, y: 8)
+        .shadow(color: Color.black.opacity(0.34), radius: large ? 18 : 12, x: 0, y: large ? 12 : 8)
+        .scaleEffect(isFocused ? 1.065 : 1)
+        .shadow(color: isFocused ? Color.thAccent.opacity(0.38) : .clear, radius: isFocused ? 28 : 0, x: 0, y: 14)
+        .animation(.spring(response: 0.28, dampingFraction: 0.72), value: isFocused)
     }
+
+    @Environment(\.isFocused) private var isFocused: Bool
 
     private var posterSubtitle: String? {
         if let remarks = item.remarks?.trimmingCharacters(in: .whitespacesAndNewlines), !remarks.isEmpty {

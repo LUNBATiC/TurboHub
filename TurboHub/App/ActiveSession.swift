@@ -303,9 +303,12 @@ final class ActiveSession {
             let result = try await client.category(site: site, categoryID: categoryID, page: page, filters: selectedFilters)
             guard generation == siteGeneration else { return }
             if append {
-                items.append(contentsOf: result.items)
+                var seen = Set(items.map(\.id))
+                let fresh = result.items.filter { seen.insert($0.id).inserted }
+                items.append(contentsOf: fresh)
             } else {
-                items = result.items
+                var seen = Set<String>()
+                items = result.items.filter { seen.insert($0.id).inserted }
             }
             currentPage = max(page, result.page)
             pageCount = max(currentPage, result.pageCount)
@@ -405,7 +408,8 @@ final class ActiveSession {
         do {
             let page = try await client.search(site: site, query: submittedQuery, page: searchPage + 1, quick: false)
             guard generation == searchGeneration else { return }
-            searchItems.append(contentsOf: page.items)
+            var seen = Set(searchItems.map(\.id))
+            searchItems.append(contentsOf: page.items.filter { seen.insert($0.id).inserted })
             searchPage = max(searchPage + 1, page.page)
             searchPageCount = max(searchPage, page.pageCount)
             if let total = page.total { searchTotal = total }
