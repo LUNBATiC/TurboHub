@@ -152,9 +152,8 @@ struct TVFavoritePickerView: View {
             .padding(22)
             .frame(maxWidth: .infinity, alignment: .leading)
             .tvGlassCard(radius: 24, tint: Color(hex: 0x2A2038), tintOpacity: 0.62)
-            .tvFocusLift(radius: 24, scale: 1.03)
         }
-        .buttonStyle(.plain).focusEffectDisabled()
+        .buttonStyle(TVCardButtonStyle(radius: 24, scale: 1.03)).focusEffectDisabled()
     }
 
     private func episodeButton(line: PlayLine, episode: Episode, index: Int) -> some View {

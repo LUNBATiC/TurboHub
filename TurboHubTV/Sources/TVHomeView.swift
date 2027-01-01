@@ -11,10 +11,14 @@ struct TVHomeView: View {
     @State private var showActionPanel = false
     @State private var tvHeroIndex = 0
     @FocusState private var homeFocus: HomeFocus?
+    @FocusState private var focusedSectionItem: String?
+    @State private var lastScrollSection = ""
 
     private enum HomeFocus: Hashable {
         case menu
         case heroDetail
+        case heroChange
+        case category(String)
     }
 
     var body: some View {
@@ -24,7 +28,7 @@ struct TVHomeView: View {
             if let session = app.session, app.activationError == nil {
                 browseContent(session: session)
                     .environment(\.posterOrigin, session.posterOrigin)
-                    .defaultFocus($homeFocus, .heroDetail)
+                    .defaultFocus($homeFocus, .menu)
                     .task(id: "\(session.selectedSiteID ?? "")|\(session.selectedCategoryID ?? "home")|\(session.items.count)|\(session.items.last?.id ?? "")") {
                         let siteKey = session.selectedSite?.key ?? ""
                         let siteName = session.selectedSiteName
@@ -199,20 +203,42 @@ struct TVHomeView: View {
                 }
                 Spacer()
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 24) {
-                        if let hero = tvHeroItem(session) {
-                            tvHero(session: session, item: hero)
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 24) {
+                            if let hero = tvHeroItem(session) {
+                                tvHero(session: session, item: hero)
+                            }
+                            if let categories = session.home?.categories, !categories.isEmpty {
+                                categoryBar(session: session, categories: categories)
+                            }
+                            tvHorizontalSections(session: session)
+                            posterGrid(session: session)
                         }
-                        if let categories = session.home?.categories, !categories.isEmpty {
-                            categoryBar(session: session, categories: categories)
-                        }
-                        tvHorizontalSections(session: session)
-                        posterGrid(session: session)
+                        .padding(.horizontal, 40)
+                        .padding(.top, 14)
+                        .padding(.bottom, 70)
+                        .id("home-top")
                     }
-                    .padding(.horizontal, 40)
-                    .padding(.top, 8)
-                    .padding(.bottom, 60)
+                    .onChange(of: homeFocus) { _, focus in
+                        guard let focus else { return }
+                        switch focus {
+                        case .menu, .heroDetail, .heroChange, .category(_):
+                            lastScrollSection = ""
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                proxy.scrollTo("home-top", anchor: .top)
+                            }
+                        }
+                    }
+                    .onChange(of: focusedSectionItem) { _, key in
+                        guard let key,
+                              let section = key.split(separator: "|").first.map(String.init),
+                              section != lastScrollSection else { return }
+                        lastScrollSection = section
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            proxy.scrollTo("section-\(section)", anchor: .top)
+                        }
+                    }
                 }
             }
         }
@@ -239,7 +265,7 @@ struct TVHomeView: View {
             } label: {
                 TVGlassCircleLabel(systemName: "square.grid.2x2.fill", size: 58)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TVCircleButtonStyle(scale: 1.06))
             .focusEffectDisabled()
             .focused($homeFocus, equals: .menu)
             .accessibilityLabel("功能菜单")
@@ -348,6 +374,7 @@ struct TVHomeView: View {
                                 Label("换一部", systemImage: "arrow.triangle.2.circlepath")
                             }
                             .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
+                            .focused($homeFocus, equals: .heroChange)
                         }
                     }
                     .padding(.top, 2)
@@ -393,50 +420,52 @@ struct TVHomeView: View {
         case .hot:
             let hot = (session.home?.items.isEmpty == false ? session.home?.items : session.items) ?? []
             if !hot.isEmpty {
-                tvPosterRow(title: section.title, items: Array(hot.prefix(14)), siteKey: siteKey)
+                tvPosterRow(sectionKey: section.rawValue, title: section.title, items: Array(hot.prefix(14)), siteKey: siteKey)
             }
         case .latest:
             if !session.items.isEmpty {
-                tvPosterRow(title: section.title, items: Array(session.items.prefix(14)), siteKey: siteKey)
+                tvPosterRow(sectionKey: section.rawValue, title: section.title, items: Array(session.items.prefix(14)), siteKey: siteKey)
             }
         case .watching:
             let recent = app.uniqueRecentHistory
             if !recent.isEmpty {
-                tvHistoryRow(entries: Array(recent.prefix(14)))
+                tvHistoryRow(sectionKey: section.rawValue, entries: Array(recent.prefix(14)))
             }
         }
     }
 
-    private func tvPosterRow(title: String, items: [MediaItem], siteKey: String) -> some View {
+    private func tvPosterRow(sectionKey: String, title: String, items: [MediaItem], siteKey: String) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(title)
                 .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(Color.white)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 24) {
+                HStack(spacing: 22) {
                     ForEach(items) { item in
                         Button {
                             app.path.append(.detail(MediaRoute(siteKey: siteKey, item: item)))
                         } label: {
                             TVPosterCard(item: item, siteKey: siteKey)
-                                .frame(width: 238)
+                                .frame(width: 236)
                         }
-                        .buttonStyle(.plain).focusEffectDisabled()
+                        .buttonStyle(TVCardButtonStyle(radius: 24, scale: 1.055)).focusEffectDisabled()
+                        .focused($focusedSectionItem, equals: "\(sectionKey)|\(item.id)")
                     }
                 }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 12)
             }
         }
+        .id("section-\(sectionKey)")
     }
 
-    private func tvHistoryRow(entries: [PlaybackHistoryEntry]) -> some View {
+    private func tvHistoryRow(sectionKey: String, entries: [PlaybackHistoryEntry]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("正在追剧")
                 .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(Color.white)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 24) {
+                HStack(spacing: 22) {
                     ForEach(entries) { entry in
                         Button {
                             Task { await app.openHistoryEntry(entry) }
@@ -450,15 +479,17 @@ struct TVHomeView: View {
                                 ),
                                 siteKey: entry.siteKey
                             )
-                            .frame(width: 238)
+                            .frame(width: 236)
                         }
-                        .buttonStyle(.plain).focusEffectDisabled()
+                        .buttonStyle(TVCardButtonStyle(radius: 24, scale: 1.055)).focusEffectDisabled()
+                        .focused($focusedSectionItem, equals: "\(sectionKey)|\(entry.id.uuidString)")
                     }
                 }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 12)
             }
         }
+        .id("section-\(sectionKey)")
     }
 
     private func categoryBar(session: ActiveSession, categories: [MediaCategory]) -> some View {
@@ -488,16 +519,17 @@ struct TVHomeView: View {
                             )
                             .shadow(color: .black.opacity(0.16), radius: 10, x: 0, y: 5)
                     }
-                    .buttonStyle(TVCardButtonStyle(radius: 24, scale: 1.06)).focusEffectDisabled()
+                    .buttonStyle(TVCardButtonStyle(radius: 24, scale: 1.055)).focusEffectDisabled()
+                    .focused($homeFocus, equals: .category(category.id))
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 6)
         }
     }
 
     private func posterGrid(session: ActiveSession) -> some View {
         let siteKey = session.selectedSite?.key ?? ""
-        let columns = [GridItem(.adaptive(minimum: 270, maximum: 338), spacing: 32, alignment: .top)]
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 22, alignment: .top), count: 6)
         return VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .firstTextBaseline) {
                 Text(session.sectionTitle)
@@ -512,16 +544,20 @@ struct TVHomeView: View {
                         .tint(Color.thAccent)
                 }
             }
-            LazyVGrid(columns: columns, spacing: 36) {
+            LazyVGrid(columns: columns, spacing: 26) {
                 ForEach(session.items) { item in
                     Button {
                         app.path.append(.detail(MediaRoute(siteKey: siteKey, item: item)))
                     } label: {
                         TVPosterCard(item: item, siteKey: siteKey)
                     }
-                    .buttonStyle(.plain).focusEffectDisabled()
+                    .buttonStyle(TVCardButtonStyle(radius: 24, scale: 1.055)).focusEffectDisabled()
+                    .focused($focusedSectionItem, equals: "grid|\(item.id)")
                 }
             }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 12)
+            .id("section-grid")
             if session.hasMore {
                 HStack {
                     Spacer()
@@ -599,9 +635,8 @@ struct TVSitePickerSheet: View {
                             .padding(18)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .tvGlassCard(radius: 18, tint: Color(hex: 0x372342), tintOpacity: 0.55)
-                            .tvFocusLift(radius: 18, scale: 1.025)
                         }
-                        .buttonStyle(.plain).focusEffectDisabled()
+                        .buttonStyle(TVCardButtonStyle(radius: 18, scale: 1.03)).focusEffectDisabled()
                         .focused($focusedSiteKey, equals: site.key)
                     }
                 }
@@ -880,7 +915,7 @@ struct TVSearchView: View {
                         .buttonStyle(TVCardButtonStyle(radius: 20, scale: 1.04)).focusEffectDisabled()
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 6)
             }
         }
         .padding(24)
@@ -1147,7 +1182,7 @@ struct TVSearchView: View {
                 TVPosterCard(item: hit.item, siteKey: hit.siteKey)
                     .environment(\.posterOrigin, hit.posterOrigin ?? posterOrigin)
             }
-            .buttonStyle(.plain).focusEffectDisabled()
+            .buttonStyle(TVCardButtonStyle(radius: 24, scale: 1.055)).focusEffectDisabled()
 
             Button {
                 collectionTarget = collectionTargetForHit(hit)

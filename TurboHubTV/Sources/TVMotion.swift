@@ -1,16 +1,13 @@
 import SwiftUI
 
-/// A focus-reactive poster tile for the 10-foot UI.
-///
-/// Artwork comes from `TVMetadataHub` (custom poster → TMDB → site). On remote focus the tile lifts with a
-/// translucent glass ring and soft depth shadow instead of a solid white highlight.
+/// A poster tile for the 10-foot UI. Each poster is its own glass card; focus styling lives on the
+/// surrounding `TVCardButtonStyle` so no default white focus plate is ever drawn over the artwork.
 struct TVPosterCard: View {
     let item: MediaItem
     let siteKey: String
     var large: Bool = true
 
     @Environment(AppModel.self) private var app
-    @Environment(\.isFocused) private var isFocused
 
     var body: some View {
         let hub = app.tvMetadata
@@ -20,95 +17,80 @@ struct TVPosterCard: View {
         let rating = hub.displayRating(for: item, siteKey: siteKey)
         let custom = hub.isCustomized(siteKey: siteKey, itemID: item.id)
         let matched = hub.hasMatch(siteKey: siteKey, itemID: item.id)
-        return ZStack(alignment: .bottomLeading) {
-            Color.clear
-                .aspectRatio(0.70, contentMode: .fit)
-                .overlay(PosterImage(rawURL: poster))
-                .clipped()
+        let innerRadius: CGFloat = large ? 17 : 14
+        let outerRadius: CGFloat = large ? 24 : 20
+        return VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .bottomLeading) {
+                Color.clear
+                    .aspectRatio(0.70, contentMode: .fit)
+                    .overlay(PosterImage(rawURL: poster))
+                    .clipped()
 
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.10), .black.opacity(0.82)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .allowsHitTesting(false)
-
-            if isFocused {
                 LinearGradient(
-                    colors: [Color.white.opacity(0.16), .clear, Color.thAccent.opacity(0.08)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
+                    colors: [.clear, .black.opacity(0.10), .black.opacity(0.82)],
+                    startPoint: .top,
+                    endPoint: .bottom
                 )
-                .blendMode(.plusLighter)
                 .allowsHitTesting(false)
-            }
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    if let rating {
-                        Text(String(format: "★ %.1f", rating))
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 8)
-                            .frame(height: 26)
-                            .background(.ultraThinMaterial, in: Capsule(style: .continuous))
-                            .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.30), lineWidth: 0.8))
-                    }
-                    if custom {
-                        TVGlassBadge(text: "自定义", color: .thAccent)
-                    } else if matched {
-                        TVGlassBadge(text: "TMDB", color: .thGreen)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        if let rating {
+                            Text(String(format: "★ %.1f", rating))
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8)
+                                .frame(height: 26)
+                                .background(.ultraThinMaterial, in: Capsule(style: .continuous))
+                                .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.30), lineWidth: 0.8))
+                        }
+                        if custom {
+                            TVGlassBadge(text: "自定义", color: .thAccent)
+                        } else if matched {
+                            TVGlassBadge(text: "TMDB", color: .thGreen)
+                        }
+                        Spacer(minLength: 0)
                     }
                     Spacer(minLength: 0)
+                    Text(title)
+                        .font(.system(size: large ? 20 : 17, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
+                        .shadow(color: .black.opacity(0.6), radius: 5, x: 0, y: 1)
+                    Text([year, item.remarks].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.system(size: large ? 14 : 12.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.82))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
-                Spacer(minLength: 0)
-                Text(title)
-                    .font(.system(size: large ? 21 : 18, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                    .shadow(color: .black.opacity(0.6), radius: 5, x: 0, y: 1)
-                Text([year, item.remarks].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.system(size: large ? 14.5 : 13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.82))
-                    .lineLimit(1)
+                .padding(.horizontal, large ? 13 : 10)
+                .padding(.vertical, large ? 12 : 9)
             }
-            .padding(.horizontal, large ? 15 : 12)
-            .padding(.vertical, large ? 14 : 11)
+            .clipShape(RoundedRectangle(cornerRadius: innerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: innerRadius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.7)
+                    .allowsHitTesting(false)
+            )
         }
-        .background(Color.black.opacity(0.20))
-        .clipShape(RoundedRectangle(cornerRadius: large ? 24 : 20, style: .continuous))
+        .padding(large ? 9 : 7)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: outerRadius, style: .continuous))
+        .background(Color(hex: 0x15121E).opacity(0.42), in: RoundedRectangle(cornerRadius: outerRadius, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: outerRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: large ? 24 : 20, style: .continuous)
+            RoundedRectangle(cornerRadius: outerRadius, style: .continuous)
                 .strokeBorder(
                     LinearGradient(
-                        colors: [
-                            Color.white.opacity(isFocused ? 0.95 : 0.20),
-                            Color.white.opacity(isFocused ? 0.42 : 0.06)
-                        ],
+                        colors: [Color.white.opacity(0.22), Color.white.opacity(0.06)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: isFocused ? 2.1 : 0.9
+                    lineWidth: 0.9
                 )
                 .allowsHitTesting(false)
         )
-        .shadow(color: .black.opacity(0.34), radius: 14, x: 0, y: 8)
-        .shadow(color: isFocused ? Color.white.opacity(0.20) : .clear, radius: isFocused ? 22 : 0, x: 0, y: 12)
-        .shadow(color: isFocused ? Color.thAccent.opacity(0.16) : .clear, radius: isFocused ? 16 : 0)
-        .scaleEffect(isFocused ? 1.065 : 1)
-        .animation(.interactiveSpring(response: 0.30, dampingFraction: 0.82), value: isFocused)
-        .onChange(of: isFocused) { _, focused in
-            if focused {
-                app.tvMetadata.focusPoster(poster)
-            } else if app.tvMetadata.focusedPosterURL == poster {
-                app.tvMetadata.focusPoster(nil)
-            }
-        }
-        .onDisappear {
-            if app.tvMetadata.focusedPosterURL == poster {
-                app.tvMetadata.focusPoster(nil)
-            }
-        }
+        .shadow(color: .black.opacity(0.28), radius: 12, x: 0, y: 7)
     }
 }
 
@@ -442,7 +424,7 @@ struct TVGlassCircleButton: View {
         Button(action: action) {
             TVGlassCircleLabel(systemName: systemName, size: size)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TVCircleButtonStyle())
         .focusEffectDisabled()
     }
 }
@@ -450,7 +432,6 @@ struct TVGlassCircleButton: View {
 struct TVGlassCircleLabel: View {
     let systemName: String
     let size: CGFloat
-    @Environment(\.isFocused) private var isFocused
 
     var body: some View {
         Image(systemName: systemName)
@@ -458,25 +439,54 @@ struct TVGlassCircleLabel: View {
             .foregroundStyle(Color.white)
             .frame(width: size, height: size)
             .background(.ultraThinMaterial, in: Circle())
-            .background(Color.white.opacity(isFocused ? 0.15 : 0.05), in: Circle())
+            .background(Color.white.opacity(0.05), in: Circle())
             .overlay(
                 Circle().strokeBorder(
                     LinearGradient(
-                        colors: [
-                            Color.white.opacity(isFocused ? 0.95 : 0.26),
-                            Color.white.opacity(isFocused ? 0.36 : 0.06)
-                        ],
+                        colors: [Color.white.opacity(0.28), Color.white.opacity(0.07)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: isFocused ? 2 : 0.8
+                    lineWidth: 0.8
                 )
                 .allowsHitTesting(false)
             )
             .shadow(color: .black.opacity(0.20), radius: 8, x: 0, y: 5)
-            .shadow(color: isFocused ? Color.white.opacity(0.20) : .clear, radius: isFocused ? 18 : 0, x: 0, y: 8)
-            .scaleEffect(isFocused ? 1.07 : 1)
+    }
+}
+
+struct TVCircleButtonStyle: ButtonStyle {
+    var scale: CGFloat = 1.06
+
+    func makeBody(configuration: Configuration) -> some View {
+        TVCircleButtonBody(configuration: configuration, scale: scale)
+    }
+}
+
+private struct TVCircleButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let scale: CGFloat
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        configuration.label
+            .scaleEffect(isFocused ? scale : (configuration.isPressed ? 0.97 : 1))
+            .overlay(
+                Circle()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(isFocused ? 0.95 : 0), Color.white.opacity(isFocused ? 0.35 : 0)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: isFocused ? 2.5 : 0
+                    )
+                    .allowsHitTesting(false)
+            )
+            .shadow(color: isFocused ? Color.white.opacity(0.20) : .clear, radius: isFocused ? 16 : 0, x: 0, y: 8)
+            .shadow(color: isFocused ? Color.thAccent.opacity(0.12) : .clear, radius: isFocused ? 12 : 0)
             .animation(.interactiveSpring(response: 0.28, dampingFraction: 0.82), value: isFocused)
+            .focusEffectDisabled()
     }
 }
 
@@ -505,7 +515,7 @@ private struct TVCardButtonBody: View {
 
     var body: some View {
         configuration.label
-            .scaleEffect(isFocused ? scale : (configuration.isPressed ? 0.985 : 1))
+            .scaleEffect(isFocused ? scale : (configuration.isPressed ? 0.98 : 1))
             .overlay(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(
@@ -517,12 +527,13 @@ private struct TVCardButtonBody: View {
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: isFocused ? 2 : 0
+                        lineWidth: isFocused ? 2.5 : 0
                     )
                     .allowsHitTesting(false)
             )
-            .shadow(color: isFocused ? Color.white.opacity(0.20) : .clear, radius: isFocused ? 18 : 0, x: 0, y: 8)
-            .shadow(color: isFocused ? Color.thAccent.opacity(0.12) : .clear, radius: isFocused ? 14 : 0)
+            .shadow(color: .black.opacity(0.25), radius: 10, x: 0, y: 6)
+            .shadow(color: isFocused ? Color.white.opacity(0.18) : .clear, radius: isFocused ? 18 : 0, x: 0, y: 8)
+            .shadow(color: isFocused ? Color.thAccent.opacity(0.10) : .clear, radius: isFocused ? 12 : 0)
             .animation(.interactiveSpring(response: 0.30, dampingFraction: 0.82), value: isFocused)
             .focusEffectDisabled()
     }

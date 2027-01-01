@@ -371,7 +371,7 @@ struct TVCollectionDetailView: View {
                 TVPosterCard(item: entry.mediaItem, siteKey: entry.siteKey)
                     .environment(\.posterOrigin, entry.posterOrigin ?? app.session?.posterOrigin)
             }
-            .buttonStyle(.plain).focusEffectDisabled()
+            .buttonStyle(TVCardButtonStyle(radius: 24, scale: 1.055)).focusEffectDisabled()
 
             HStack {
                 Button("移除") {

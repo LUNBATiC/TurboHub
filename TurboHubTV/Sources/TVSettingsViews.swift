@@ -114,9 +114,8 @@ struct TVSettingsView: View {
             .padding(22)
             .frame(maxWidth: .infinity, alignment: .leading)
             .tvGlassCard(radius: 26, tint: Color(hex: 0x231C30), tintOpacity: 0.62)
-            .tvFocusLift(radius: 26, scale: 1.025)
         }
-        .buttonStyle(.plain).focusEffectDisabled()
+        .buttonStyle(TVCardButtonStyle(radius: 26, scale: 1.025)).focusEffectDisabled()
     }
 }
 
@@ -871,9 +870,8 @@ struct TVHistoryView: View {
                 .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .tvGlassCard(radius: 20, tint: Color(hex: 0x211A2E), tintOpacity: 0.62)
-                .tvFocusLift(radius: 20, scale: 1.02)
             }
-            .buttonStyle(.plain).focusEffectDisabled()
+            .buttonStyle(TVCardButtonStyle(radius: 20, scale: 1.02)).focusEffectDisabled()
 
             Button("清空") {
                 app.removeHistoryEntry(id: entry.id)
@@ -921,9 +919,8 @@ struct TVHistoryView: View {
                 .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .tvGlassCard(radius: 20, tint: Color(hex: 0x211A2E), tintOpacity: 0.62)
-                .tvFocusLift(radius: 20, scale: 1.02)
             }
-            .buttonStyle(.plain).focusEffectDisabled()
+            .buttonStyle(TVCardButtonStyle(radius: 20, scale: 1.02)).focusEffectDisabled()
 
             Button("取消收藏") {
                 app.removeFavorite(id: favorite.id)
