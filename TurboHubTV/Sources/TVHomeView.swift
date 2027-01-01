@@ -32,10 +32,10 @@ struct TVHomeView: View {
                         if session.items.count > registeredItemCount {
                             let fresh = Array(session.items[registeredItemCount...])
                             registeredItemCount = session.items.count
-                            app.tvMetadata.register(items: fresh, siteKey: siteKey, siteName: siteName, category: category)
+                            app.tvMetadata.register(items: fresh, siteKey: siteKey, siteName: siteName, category: category, libraryID: session.libraryID, libraryName: session.library.displayName)
                         }
                         if let homeItems = session.home?.items, !homeItems.isEmpty {
-                            app.tvMetadata.register(items: homeItems, siteKey: siteKey, siteName: siteName, category: "推荐")
+                            app.tvMetadata.register(items: homeItems, siteKey: siteKey, siteName: siteName, category: "推荐", libraryID: session.libraryID, libraryName: session.library.displayName)
                         }
                     }
             } else if let failure = app.activationError {
@@ -583,6 +583,7 @@ struct TVSearchView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var pendingRecentSite: RecentSearchSite?
+    @State private var collectionTarget: TVCollectionPickerTarget?
 
     private var search: AggregateSearchModel { app.aggregateSearch }
     private var posterOrigin: String? { app.session?.posterOrigin }
@@ -634,8 +635,19 @@ struct TVSearchView: View {
         .preferredColorScheme(.dark)
         .task(id: registrationFingerprint) {
             for site in search.sites where !site.items.isEmpty {
-                app.tvMetadata.register(items: site.items, siteKey: site.siteKey, siteName: site.siteName, category: "搜索")
+                app.tvMetadata.register(
+                    items: site.items,
+                    siteKey: site.siteKey,
+                    siteName: site.siteName,
+                    category: "搜索",
+                    libraryID: site.libraryID,
+                    libraryName: site.libraryName
+                )
             }
+        }
+        .sheet(item: $collectionTarget) { target in
+            TVCollectionPickerView(target: target)
+                .environment(app)
         }
     }
 
@@ -1062,13 +1074,34 @@ struct TVSearchView: View {
     }
 
     private func searchCard(_ hit: AggregateSearchHit) -> some View {
-        Button {
-            open(hit)
-        } label: {
-            TVPosterCard(item: hit.item, siteKey: hit.siteKey)
-                .environment(\.posterOrigin, hit.posterOrigin ?? posterOrigin)
+        VStack(spacing: 10) {
+            Button {
+                open(hit)
+            } label: {
+                TVPosterCard(item: hit.item, siteKey: hit.siteKey)
+                    .environment(\.posterOrigin, hit.posterOrigin ?? posterOrigin)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                collectionTarget = collectionTargetForHit(hit)
+            } label: {
+                Label("加入片单", systemImage: "text.badge.plus")
+            }
+            .buttonStyle(TVGlassButtonStyle())
         }
-        .buttonStyle(.plain)
+    }
+
+    private func collectionTargetForHit(_ hit: AggregateSearchHit) -> TVCollectionPickerTarget {
+        TVCollectionPickerTarget(
+            libraryID: hit.libraryID,
+            libraryName: hit.libraryName,
+            siteKey: hit.siteKey,
+            siteName: hit.siteName,
+            item: hit.item,
+            posterURL: app.tvMetadata.posterURL(for: hit.item, siteKey: hit.siteKey),
+            posterOrigin: hit.posterOrigin ?? posterOrigin
+        )
     }
 
     private var mergedResults: some View {
@@ -1109,33 +1142,50 @@ struct TVSearchView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
                         ForEach(group.hits) { hit in
-                            Button {
-                                open(hit)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text("\(hit.libraryEmoji) \(hit.siteName)")
-                                            .font(.system(size: 21, weight: .bold))
-                                            .foregroundStyle(Color.white)
-                                            .lineLimit(1)
-                                        Text([hit.libraryName, hit.item.remarks].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                                            .font(.system(size: 15, weight: .medium))
-                                            .foregroundStyle(Color.thSecondary)
-                                            .lineLimit(1)
+                            HStack(spacing: 8) {
+                                Button {
+                                    open(hit)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text("\(hit.libraryEmoji) \(hit.siteName)")
+                                                .font(.system(size: 21, weight: .bold))
+                                                .foregroundStyle(Color.white)
+                                                .lineLimit(1)
+                                            Text([hit.libraryName, hit.item.remarks].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                                                .font(.system(size: 15, weight: .medium))
+                                                .foregroundStyle(Color.thSecondary)
+                                                .lineLimit(1)
+                                        }
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 17, weight: .semibold))
+                                            .foregroundStyle(Color.white.opacity(0.55))
                                     }
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 17, weight: .semibold))
-                                        .foregroundStyle(Color.white.opacity(0.55))
+                                    .padding(.horizontal, 18)
+                                    .frame(height: 72)
+                                    .frame(width: 360, alignment: .leading)
+                                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                    .background(Color(hex: 0x241C32).opacity(0.58), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
                                 }
-                                .padding(.horizontal, 18)
-                                .frame(height: 72)
-                                .frame(width: 360, alignment: .leading)
-                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                                .background(Color(hex: 0x241C32).opacity(0.58), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+                                .buttonStyle(.plain)
+                                .tvFocusLift(radius: 18, scale: 1.03)
+
+                                Button {
+                                    collectionTarget = collectionTargetForHit(hit)
+                                } label: {
+                                    Image(systemName: "text.badge.plus")
+                                        .font(.system(size: 22, weight: .bold))
+                                        .foregroundStyle(Color.white)
+                                        .frame(width: 72, height: 72)
+                                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                        .background(Color(hex: 0x241C32).opacity(0.58), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+                                }
+                                .buttonStyle(.plain)
+                                .tvFocusLift(radius: 18, scale: 1.03)
+                                .accessibilityLabel("把 \(hit.siteName) 的来源加入片单")
                             }
-                            .buttonStyle(.plain)
-                            .tvFocusLift(radius: 18, scale: 1.03)
                         }
                     }
                     .padding(.vertical, 4)

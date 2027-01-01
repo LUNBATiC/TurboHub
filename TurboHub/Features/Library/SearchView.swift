@@ -4,6 +4,7 @@ struct SearchView: View {
     @Environment(AppModel.self) private var app
     @State private var query = ""
     @State private var pendingRecentSite: RecentSearchSite?
+    @State private var collectionTarget: CollectionPickerTarget?
     @FocusState private var searchFocused: Bool
 
     private let threeColumns = [
@@ -61,8 +62,19 @@ struct SearchView: View {
         }
         .task(id: registrationFingerprint) {
             for site in search.sites where !site.items.isEmpty {
-                app.tvMetadata.register(items: site.items, siteKey: site.siteKey, siteName: site.siteName, category: "搜索")
+                app.tvMetadata.register(
+                    items: site.items,
+                    siteKey: site.siteKey,
+                    siteName: site.siteName,
+                    category: "搜索",
+                    libraryID: site.libraryID,
+                    libraryName: site.libraryName
+                )
             }
+        }
+        .sheet(item: $collectionTarget) { target in
+            CollectionPickerSheet(target: target)
+                .environment(app)
         }
     }
 
@@ -582,13 +594,41 @@ struct SearchView: View {
     }
 
     private func searchCard(_ hit: AggregateSearchHit) -> some View {
-        Button {
-            open(hit)
-        } label: {
-            PosterCard(item: hit.item, large: false, siteKey: hit.siteKey)
+        ZStack(alignment: .topTrailing) {
+            Button {
+                open(hit)
+            } label: {
+                PosterCard(item: hit.item, large: false, siteKey: hit.siteKey)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                collectionTarget = collectionTargetForHit(hit)
+            } label: {
+                Image(systemName: "text.badge.plus")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 26, height: 26)
+                    .background(Color.black.opacity(0.66), in: Circle())
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.24), lineWidth: 0.6))
+            }
+            .buttonStyle(.plain)
+            .padding(7)
+            .accessibilityLabel("加入片单")
         }
-        .buttonStyle(.plain)
         .environment(\.posterOrigin, hit.posterOrigin ?? posterOrigin)
+    }
+
+    private func collectionTargetForHit(_ hit: AggregateSearchHit) -> CollectionPickerTarget {
+        CollectionPickerTarget(
+            libraryID: hit.libraryID,
+            libraryName: hit.libraryName,
+            siteKey: hit.siteKey,
+            siteName: hit.siteName,
+            item: hit.item,
+            posterURL: app.tvMetadata.posterURL(for: hit.item, siteKey: hit.siteKey),
+            posterOrigin: hit.posterOrigin ?? posterOrigin
+        )
     }
 
     private func loadMoreRow(_ site: AggregateSearchSite) -> some View {
@@ -664,26 +704,40 @@ struct SearchView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(group.hits) { hit in
-                        Button {
-                            open(hit)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(hit.libraryEmoji) \(hit.siteName)")
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                    .foregroundStyle(Color.thText)
-                                    .lineLimit(1)
-                                Text([hit.libraryName, hit.item.remarks].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                                    .font(.system(size: 10.5))
-                                    .foregroundStyle(Color.thSecondary)
-                                    .lineLimit(1)
+                        HStack(spacing: 5) {
+                            Button {
+                                open(hit)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(hit.libraryEmoji) \(hit.siteName)")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .foregroundStyle(Color.thText)
+                                        .lineLimit(1)
+                                    Text([hit.libraryName, hit.item.remarks].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(Color.thSecondary)
+                                        .lineLimit(1)
+                                }
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 8)
+                                .frame(maxWidth: 200, alignment: .leading)
+                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
                             }
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 8)
-                            .frame(maxWidth: 200, alignment: .leading)
-                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+                            .buttonStyle(.plain)
+
+                            Button {
+                                collectionTarget = collectionTargetForHit(hit)
+                            } label: {
+                                Image(systemName: "text.badge.plus")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(Color.thAccent)
+                                    .frame(width: 28, height: 28)
+                                    .glassPill(selected: false)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("把 \(hit.siteName) 的来源加入片单")
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }

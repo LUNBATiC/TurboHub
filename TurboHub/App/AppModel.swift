@@ -22,6 +22,8 @@ enum AppRoute: Hashable {
     case cloudSync
     case metadata
     case homeLayout
+    case collections
+    case collectionDetail(UUID)
     case detail(MediaRoute)
     case webCenter(URL)
 }
@@ -87,6 +89,7 @@ final class AppModel {
     var activeLibraryID: UUID?
     var history: [PlaybackHistoryEntry]
     var favorites: [MediaFavorite]
+    var collections: [MediaCollection]
     var diagnostics: [DiagnosticEvent]
 
     var session: ActiveSession?
@@ -114,6 +117,7 @@ final class AppModel {
         self.libraries = repository.loadLibraries()
         self.history = repository.loadHistory()
         self.favorites = repository.loadFavorites()
+        self.collections = repository.loadCollections()
         self.diagnostics = repository.loadDiagnostics()
         self.homeLayout = HomeLayoutStore.load()
         let saved = UserDefaults.standard.string(forKey: Self.activeLibraryKey).flatMap(UUID.init(uuidString:))
@@ -288,6 +292,106 @@ final class AppModel {
         try? repository.saveFavorites(favorites)
     }
 
+    // MARK: - Custom collections
+
+    func collection(id: UUID) -> MediaCollection? {
+        collections.first { $0.id == id }
+    }
+
+    @discardableResult
+    func createCollection(name: String, icon: String, summary: String?) -> MediaCollection? {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else { return nil }
+        let cleanIcon = icon.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanSummary = summary?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let collection = MediaCollection(
+            name: trimmedName,
+            icon: cleanIcon.isEmpty ? "🎬" : String(cleanIcon.prefix(8)),
+            summary: (cleanSummary?.isEmpty ?? true) ? nil : cleanSummary
+        )
+        collections.insert(collection, at: 0)
+        persistCollections()
+        return collection
+    }
+
+    @discardableResult
+    func updateCollection(id: UUID, name: String, icon: String, summary: String?) -> Bool {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty, let index = collections.firstIndex(where: { $0.id == id }) else { return false }
+        let cleanIcon = icon.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanSummary = summary?.trimmingCharacters(in: .whitespacesAndNewlines)
+        collections[index].name = trimmedName
+        collections[index].icon = cleanIcon.isEmpty ? "🎬" : String(cleanIcon.prefix(8))
+        collections[index].summary = (cleanSummary?.isEmpty ?? true) ? nil : cleanSummary
+        collections[index].updatedAt = Date()
+        persistCollections()
+        return true
+    }
+
+    func deleteCollection(id: UUID) {
+        collections.removeAll { $0.id == id }
+        persistCollections()
+    }
+
+    func makeCollectionItem(
+        item: MediaItem,
+        libraryID: UUID,
+        libraryName: String,
+        siteKey: String,
+        siteName: String,
+        posterURL: String?,
+        posterOrigin: String?
+    ) -> MediaCollectionItem {
+        MediaCollectionItem(
+            libraryID: libraryID,
+            libraryName: libraryName,
+            siteKey: siteKey,
+            siteName: siteName,
+            itemID: item.id,
+            itemTitle: item.title,
+            posterURL: posterURL ?? item.poster,
+            posterOrigin: posterOrigin,
+            remarks: item.remarks,
+            year: item.year
+        )
+    }
+
+    func isInCollection(collectionID: UUID, libraryID: UUID, siteKey: String, itemID: String) -> Bool {
+        guard let collection = collection(id: collectionID) else { return false }
+        return collection.items.contains {
+            $0.libraryID == libraryID && $0.siteKey == siteKey && $0.itemID == itemID
+        }
+    }
+
+    /// Adds the entry to the collection, or removes it when the same item is already there. Returns true when added.
+    @discardableResult
+    func toggleCollectionItem(collectionID: UUID, entry: MediaCollectionItem) -> Bool {
+        guard let index = collections.firstIndex(where: { $0.id == collectionID }) else { return false }
+        if let existing = collections[index].items.firstIndex(where: {
+            $0.libraryID == entry.libraryID && $0.siteKey == entry.siteKey && $0.itemID == entry.itemID
+        }) {
+            collections[index].items.remove(at: existing)
+            collections[index].updatedAt = Date()
+            persistCollections()
+            return false
+        }
+        collections[index].items.insert(entry, at: 0)
+        collections[index].updatedAt = Date()
+        persistCollections()
+        return true
+    }
+
+    func removeCollectionItem(collectionID: UUID, entryID: UUID) {
+        guard let index = collections.firstIndex(where: { $0.id == collectionID }) else { return }
+        collections[index].items.removeAll { $0.id == entryID }
+        collections[index].updatedAt = Date()
+        persistCollections()
+    }
+
+    private func persistCollections() {
+        try? repository.saveCollections(collections)
+    }
+
     func removeHistoryEntry(id: UUID) {
         history.removeAll { $0.id == id }
         try? repository.saveHistory(history)
@@ -386,6 +490,7 @@ final class AppModel {
         libraries = repository.loadLibraries()
         history = repository.loadHistory()
         favorites = repository.loadFavorites()
+        collections = repository.loadCollections()
         diagnostics = repository.loadDiagnostics()
         homeLayout = HomeLayoutStore.load()
         tvMetadata.reloadFromDisk()
@@ -1285,22 +1390,31 @@ final class AppModel {
 
     /// Switches to the library and site that produced an aggregate search hit, then opens its detail page.
     func openAggregateSearchHit(_ hit: AggregateSearchHit) async {
-        let switchedLibrary = session?.libraryID != hit.libraryID || activeLibraryID != hit.libraryID
+        await openSavedItem(libraryID: hit.libraryID, siteKey: hit.siteKey, item: hit.item)
+    }
+
+    /// Opens one saved collection item after switching to its library and site.
+    func openCollectionItem(_ entry: MediaCollectionItem) async {
+        await openSavedItem(libraryID: entry.libraryID, siteKey: entry.siteKey, item: entry.mediaItem)
+    }
+
+    private func openSavedItem(libraryID: UUID, siteKey: String, item: MediaItem) async {
+        let switchedLibrary = session?.libraryID != libraryID || activeLibraryID != libraryID
         if switchedLibrary {
-            await activateLibrary(id: hit.libraryID, loadSite: false)
+            await activateLibrary(id: libraryID, loadSite: false)
         }
-        guard let session, session.libraryID == hit.libraryID else {
+        guard let session, session.libraryID == libraryID else {
             showBanner("无法连接这个条目所属的媒体库", kind: .error)
             return
         }
         var switchedSite = false
-        if session.selectedSite?.key != hit.siteKey {
-            guard let site = session.sites.first(where: { $0.key == hit.siteKey }) else {
+        if session.selectedSite?.key != siteKey {
+            guard let site = session.sites.first(where: { $0.key == siteKey }) else {
                 showBanner("这个条目所属的站点已不在媒体库配置里", kind: .error)
                 return
             }
             session.resetForNewSite(site)
-            if let index = libraries.firstIndex(where: { $0.id == hit.libraryID }) {
+            if let index = libraries.firstIndex(where: { $0.id == libraryID }) {
                 libraries[index].activeSiteKey = site.key
                 libraries[index].updatedAt = Date()
                 session.library = libraries[index]
@@ -1315,7 +1429,7 @@ final class AppModel {
                 await target.loadSelectedSite()
             }
         }
-        if hit.item.isConfigCenterEntry {
+        if item.isConfigCenterEntry {
             if let url = session.websiteURL {
                 path.append(.webCenter(url))
             } else {
@@ -1323,11 +1437,11 @@ final class AppModel {
             }
             return
         }
-        guard let site = session.sites.first(where: { $0.key == hit.siteKey }) else {
+        guard let site = session.sites.first(where: { $0.key == siteKey }) else {
             showBanner("这个条目所属的站点已不在媒体库配置里", kind: .error)
             return
         }
-        let route = MediaRoute(siteKey: site.key, item: hit.item)
+        let route = MediaRoute(siteKey: site.key, item: item)
         if !path.contains(.detail(route)) {
             path.append(.detail(route))
         }

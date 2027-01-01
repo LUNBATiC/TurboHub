@@ -56,6 +56,9 @@ struct TVSettingsView: View {
                         settingsTile(icon: "slider.horizontal.3", title: "首页布局", subtitle: "\(app.visibleHomeSectionCount)/\(app.homeLayout.count) 个分区显示 · 调整顺序与隐藏", emphasized: false) {
                             app.path.append(.homeLayout)
                         }
+                        settingsTile(icon: "rectangle.stack.fill", title: "我的片单", subtitle: "\(app.collections.count) 个片单 · 创建合集并整理影片", emphasized: false) {
+                            app.path.append(.collections)
+                        }
                         settingsTile(icon: "bookmark.fill", title: "我的收藏与追剧", subtitle: "\(app.favoritesForActiveLibrary.count) 个收藏 · \(app.sortedHistoryForActiveLibrary().count) 条观看记录", emphasized: false) {
                             app.path.append(.history)
                         }
@@ -721,6 +724,7 @@ struct TVHistoryView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var tab: ListTab = .watching
+    @State private var collectionTarget: TVCollectionPickerTarget?
 
     enum ListTab { case watching, favorites }
 
@@ -764,6 +768,10 @@ struct TVHistoryView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .sheet(item: $collectionTarget) { target in
+            TVCollectionPickerView(target: target)
+                .environment(app)
+        }
     }
 
     private func tabButton(title: String, count: Int, target: ListTab) -> some View {
@@ -921,7 +929,23 @@ struct TVHistoryView: View {
                 app.removeFavorite(id: favorite.id)
             }
             .buttonStyle(TVGlassButtonStyle())
+            Button("加入片单") {
+                collectionTarget = collectionTarget(for: favorite)
+            }
+            .buttonStyle(TVGlassButtonStyle())
         }
+    }
+
+    private func collectionTarget(for favorite: MediaFavorite) -> TVCollectionPickerTarget {
+        TVCollectionPickerTarget(
+            libraryID: favorite.libraryID,
+            libraryName: favorite.libraryName,
+            siteKey: favorite.siteKey,
+            siteName: favorite.siteName,
+            item: MediaItem(id: favorite.itemID, title: favorite.itemTitle, poster: favorite.posterURL, remarks: favorite.remarks),
+            posterURL: favorite.posterURL,
+            posterOrigin: favorite.libraryID == app.session?.libraryID ? app.session?.posterOrigin : nil
+        )
     }
 
     @ViewBuilder

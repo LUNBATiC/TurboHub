@@ -24,6 +24,7 @@ struct TVDetailView: View {
     @State private var didLoad = false
     @State private var showPosterEditor = false
     @State private var showFavoriteSheet = false
+    @State private var collectionTarget: TVCollectionPickerTarget?
     @State private var lastArtworkRevision = 0
     @State private var launchStatus: String?
     @State private var launchError: String?
@@ -116,6 +117,10 @@ struct TVDetailView: View {
             )
             .environment(app)
         }
+        .sheet(item: $collectionTarget) { target in
+            TVCollectionPickerView(target: target)
+                .environment(app)
+        }
         .sheet(isPresented: $showPosterEditor) {
             TVPosterEditorView(entry: TVPosterWallEntry(
                 key: app.tvMetadata.key(siteKey: route.siteKey, itemID: currentItem.id),
@@ -200,6 +205,17 @@ struct TVDetailView: View {
                         showFavoriteSheet = true
                     } label: {
                         Label(hasAnyFavorite ? "已收藏" : "收藏", systemImage: hasAnyFavorite ? "bookmark.fill" : "bookmark")
+                            .font(.system(size: 20, weight: .semibold))
+                    }
+                    .buttonStyle(TVGlassButtonStyle())
+                    Button {
+                        if let target = collectionTargetForCurrentItem {
+                            collectionTarget = target
+                        } else {
+                            app.showBanner("当前没有可用的媒体库，无法加入片单", kind: .info)
+                        }
+                    } label: {
+                        Label("加入片单", systemImage: "text.badge.plus")
                             .font(.system(size: 20, weight: .semibold))
                     }
                     .buttonStyle(TVGlassButtonStyle())
@@ -552,6 +568,20 @@ struct TVDetailView: View {
         }
     }
 
+    private var collectionTargetForCurrentItem: TVCollectionPickerTarget? {
+        guard let libraryID = session?.libraryID ?? app.activeLibraryID else { return nil }
+        let libraryName = session?.library.displayName ?? app.activeLibrary?.displayName ?? "当前媒体库"
+        return TVCollectionPickerTarget(
+            libraryID: libraryID,
+            libraryName: libraryName,
+            siteKey: route.siteKey,
+            siteName: site?.name ?? session?.selectedSiteName ?? "当前站点",
+            item: currentItem,
+            posterURL: app.tvMetadata.posterURL(for: currentItem, siteKey: route.siteKey),
+            posterOrigin: session?.posterOrigin
+        )
+    }
+
     /// Resume the episode written by the last real player callback: same episode with its position, or the next
     /// episode when the callback marked the previous one finished. No callback means no invented progress.
     private func resumeEpisode(for line: PlayLine) -> (episode: Episode, orderIndex: Int)? {
@@ -737,7 +767,14 @@ struct TVDetailView: View {
             detail = result
             if selectedLineIndex >= result.lines.count { selectedLineIndex = 0 }
             isLoading = false
-            app.tvMetadata.register(item: result.item, siteKey: route.siteKey, siteName: site.name, category: result.item.typeName)
+            app.tvMetadata.register(
+                item: result.item,
+                siteKey: route.siteKey,
+                siteName: site.name,
+                category: result.item.typeName,
+                libraryID: session.libraryID,
+                libraryName: session.library.displayName
+            )
             let elapsed = Int(Date().timeIntervalSince(started) * 1000)
             app.log(.success, stage: "详情", message: "已读取 \(result.item.title)", detail: "\(site.name) · \(result.lines.count) 条线路 · \(elapsed) ms")
             Task { await loadTMDBMetadata(for: result.item) }

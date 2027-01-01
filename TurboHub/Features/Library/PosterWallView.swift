@@ -10,6 +10,7 @@ struct PosterWallView: View {
     @State private var selectedRemarks = "全部备注"
     @State private var columns = 3
     @State private var showClearCache = false
+    @State private var collectionTarget: CollectionPickerTarget?
 
     private var entries: [TVPosterWallEntry] {
         app.tvMetadata.wallEntries.values.sorted { $0.lastSeenAt > $1.lastSeenAt }
@@ -86,6 +87,10 @@ struct PosterWallView: View {
             Button("取消", role: .cancel) { }
         } message: {
             Text("会删除本机保存的 TMDB 元数据缓存、评分、下载的海报图片和海报墙收录记录；自定义海报与手动匹配会保留。")
+        }
+        .sheet(item: $collectionTarget) { target in
+            CollectionPickerSheet(target: target)
+                .environment(app)
         }
     }
 
@@ -282,63 +287,101 @@ struct PosterWallView: View {
     }
 
     private func wallCard(_ entry: TVPosterWallEntry) -> some View {
+        ZStack(alignment: .topLeading) {
+            Button {
+                app.path.append(.detail(MediaRoute(siteKey: entry.siteKey, item: entry.item)))
+            } label: {
+                wallCardContent(entry)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                if let target = collectionTarget(for: entry) {
+                    collectionTarget = target
+                } else {
+                    app.showBanner("当前没有可用的媒体库，无法加入片单", kind: .info)
+                }
+            } label: {
+                Image(systemName: "text.badge.plus")
+                    .font(.system(size: columns >= 5 ? 9 : 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: columns >= 5 ? 22 : 26, height: columns >= 5 ? 22 : 26)
+                    .background(Color.black.opacity(0.66), in: Circle())
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.24), lineWidth: 0.6))
+            }
+            .buttonStyle(.plain)
+            .padding(columns >= 5 ? 5 : 7)
+            .accessibilityLabel("加入片单")
+        }
+    }
+
+    private func wallCardContent(_ entry: TVPosterWallEntry) -> some View {
         let poster = app.tvMetadata.posterURL(for: entry.item, siteKey: entry.siteKey)
         let title = app.tvMetadata.displayTitle(for: entry.item, siteKey: entry.siteKey)
         let year = app.tvMetadata.displayYear(for: entry.item, siteKey: entry.siteKey)
         let rating = app.tvMetadata.displayRating(for: entry.item, siteKey: entry.siteKey)
         let compact = columns >= 5
-        return Button {
-            app.path.append(.detail(MediaRoute(siteKey: entry.siteKey, item: entry.item)))
-        } label: {
-            VStack(alignment: .leading, spacing: compact ? 4 : 6) {
-                ZStack(alignment: .topTrailing) {
-                    Color.clear
-                        .aspectRatio(0.68, contentMode: .fit)
-                        .overlay(PosterImage(rawURL: poster))
-                        .clipped()
-                    if app.tvMetadata.isCustomized(siteKey: entry.siteKey, itemID: entry.item.id) {
-                        Image(systemName: "paintbrush.pointed.fill")
-                            .font(.system(size: compact ? 8 : 10, weight: .bold))
-                            .foregroundStyle(Color(hex: 0x1D1408))
-                            .padding(compact ? 4 : 5)
-                            .background(Color.thAccent, in: Circle())
-                            .padding(compact ? 4 : 6)
-                    }
-                    if let rating, rating > 0 {
-                        Text(String(format: "★ %.1f", rating))
-                            .font(.system(size: compact ? 8.5 : 10, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, compact ? 4 : 6)
-                            .frame(height: compact ? 17 : 20)
-                            .background(Color.black.opacity(0.66), in: Capsule(style: .continuous))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                            .padding(compact ? 4 : 6)
-                    }
+        return VStack(alignment: .leading, spacing: compact ? 4 : 6) {
+            ZStack(alignment: .topTrailing) {
+                Color.clear
+                    .aspectRatio(0.68, contentMode: .fit)
+                    .overlay(PosterImage(rawURL: poster))
+                    .clipped()
+                if app.tvMetadata.isCustomized(siteKey: entry.siteKey, itemID: entry.item.id) {
+                    Image(systemName: "paintbrush.pointed.fill")
+                        .font(.system(size: compact ? 8 : 10, weight: .bold))
+                        .foregroundStyle(Color(hex: 0x1D1408))
+                        .padding(compact ? 4 : 5)
+                        .background(Color.thAccent, in: Circle())
+                        .padding(compact ? 4 : 6)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: compact ? 9 : 13, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: compact ? 9 : 13, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7)
-                )
-                .shadow(color: .black.opacity(0.26), radius: 8, x: 0, y: 5)
-
-                Text(title)
-                    .font(.system(size: compact ? 10.5 : (columns == 4 ? 12 : 13.5), weight: .semibold))
-                    .foregroundStyle(Color.thText)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let meta = cardMeta(entry: entry, year: year) {
-                    Text(meta)
-                        .font(.system(size: compact ? 9 : (columns == 4 ? 10 : 11), weight: .medium))
-                        .foregroundStyle(Color.thSecondary)
-                        .lineLimit(1)
+                if let rating, rating > 0 {
+                    Text(String(format: "★ %.1f", rating))
+                        .font(.system(size: compact ? 8.5 : 10, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, compact ? 4 : 6)
+                        .frame(height: compact ? 17 : 20)
+                        .background(Color.black.opacity(0.66), in: Capsule(style: .continuous))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        .padding(compact ? 4 : 6)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+            .clipShape(RoundedRectangle(cornerRadius: compact ? 9 : 13, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: compact ? 9 : 13, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7)
+            )
+            .shadow(color: .black.opacity(0.26), radius: 8, x: 0, y: 5)
+
+            Text(title)
+                .font(.system(size: compact ? 10.5 : (columns == 4 ? 12 : 13.5), weight: .semibold))
+                .foregroundStyle(Color.thText)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            if let meta = cardMeta(entry: entry, year: year) {
+                Text(meta)
+                    .font(.system(size: compact ? 9 : (columns == 4 ? 10 : 11), weight: .medium))
+                    .foregroundStyle(Color.thSecondary)
+                    .lineLimit(1)
+            }
         }
-        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func collectionTarget(for entry: TVPosterWallEntry) -> CollectionPickerTarget? {
+        guard let libraryID = entry.libraryID ?? app.session?.libraryID ?? app.activeLibraryID else { return nil }
+        let libraryName = entry.libraryName ?? app.session?.library.displayName ?? app.activeLibrary?.displayName ?? "当前媒体库"
+        return CollectionPickerTarget(
+            libraryID: libraryID,
+            libraryName: libraryName,
+            siteKey: entry.siteKey,
+            siteName: entry.siteName ?? app.session?.selectedSiteName ?? "当前站点",
+            item: entry.item,
+            posterURL: app.tvMetadata.posterURL(for: entry.item, siteKey: entry.siteKey),
+            posterOrigin: entry.libraryID == app.session?.libraryID ? app.session?.posterOrigin : nil
+        )
     }
 
     private func cardMeta(entry: TVPosterWallEntry, year: String?) -> String? {

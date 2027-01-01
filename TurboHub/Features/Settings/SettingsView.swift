@@ -45,6 +45,13 @@ struct SettingsView: View {
                                 subtitle: "收藏整部影片/线路/剧集，查看外部播放器回传的进度与已看完状态",
                                 trailingText: "\(app.favoritesForActiveLibrary.count) 收藏 · \(app.sortedHistoryForActiveLibrary().count) 记录"
                             ) { app.path.append(.history) }
+                            RowDivider()
+                            SettingsRow(
+                                icon: "rectangle.stack.fill",
+                                title: "我的片单",
+                                subtitle: "创建自定义片单合集，从详情、海报墙、搜索与收藏加入影片",
+                                trailingText: "\(app.collections.count) 个片单"
+                            ) { app.path.append(.collections) }
                         }
                     }
 

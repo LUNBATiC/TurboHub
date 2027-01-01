@@ -10,6 +10,7 @@ struct TVPosterWallView: View {
     @State private var columns = 5
     @State private var editingEntry: TVPosterWallEntry?
     @State private var showClearCache = false
+    @State private var collectionTarget: TVCollectionPickerTarget?
 
     private var entries: [TVPosterWallEntry] {
         app.tvMetadata.wallEntries.values.sorted { $0.lastSeenAt > $1.lastSeenAt }
@@ -77,6 +78,17 @@ struct TVPosterWallView: View {
                                                 .font(.system(size: 15, weight: .semibold))
                                         }
                                         .buttonStyle(TVGlassButtonStyle())
+                                        Button {
+                                            if let target = collectionTarget(for: entry) {
+                                                collectionTarget = target
+                                            } else {
+                                                app.showBanner("当前没有可用的媒体库，无法加入片单", kind: .info)
+                                            }
+                                        } label: {
+                                            Label("加入片单", systemImage: "text.badge.plus")
+                                                .font(.system(size: 15, weight: .semibold))
+                                        }
+                                        .buttonStyle(TVGlassButtonStyle())
                                         Spacer(minLength: 0)
                                         if app.tvMetadata.hasMatch(siteKey: entry.siteKey, itemID: entry.item.id) {
                                             InfoBadge(text: app.tvMetadata.isCustomized(siteKey: entry.siteKey, itemID: entry.item.id) ? "自定义" : "TMDB", color: app.tvMetadata.isCustomized(siteKey: entry.siteKey, itemID: entry.item.id) ? .thAccent : .thGreen)
@@ -97,6 +109,10 @@ struct TVPosterWallView: View {
         .preferredColorScheme(.dark)
         .sheet(item: $editingEntry) { entry in
             TVPosterEditorView(entry: entry)
+                .environment(app)
+        }
+        .sheet(item: $collectionTarget) { target in
+            TVCollectionPickerView(target: target)
                 .environment(app)
         }
         .confirmationDialog("清除全部缓存？", isPresented: $showClearCache, titleVisibility: .visible) {
@@ -235,6 +251,20 @@ struct TVPosterWallView: View {
         .frame(maxWidth: .infinity, minHeight: 420)
         .padding(30)
         .glassCard(radius: 28)
+    }
+
+    private func collectionTarget(for entry: TVPosterWallEntry) -> TVCollectionPickerTarget? {
+        guard let libraryID = entry.libraryID ?? app.session?.libraryID ?? app.activeLibraryID else { return nil }
+        let libraryName = entry.libraryName ?? app.session?.library.displayName ?? app.activeLibrary?.displayName ?? "当前媒体库"
+        return TVCollectionPickerTarget(
+            libraryID: libraryID,
+            libraryName: libraryName,
+            siteKey: entry.siteKey,
+            siteName: entry.siteName ?? app.session?.selectedSiteName ?? "当前站点",
+            item: entry.item,
+            posterURL: app.tvMetadata.posterURL(for: entry.item, siteKey: entry.siteKey),
+            posterOrigin: entry.libraryID == app.session?.libraryID ? app.session?.posterOrigin : nil
+        )
     }
 }
 

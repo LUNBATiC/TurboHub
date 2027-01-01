@@ -109,6 +109,10 @@ struct TVRouteDestination: View {
             TVMetadataSettingsView()
         case .homeLayout:
             TVHomeLayoutSettingsView()
+        case .collections:
+            TVCollectionsView()
+        case .collectionDetail(let id):
+            TVCollectionDetailView(collectionID: id)
         case .externalPlayers:
             TVExternalPlayersView()
         case .diagnostics:

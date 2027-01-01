@@ -61,6 +61,10 @@ struct RouteDestination: View {
             MetadataSettingsView()
         case .homeLayout:
             HomeLayoutSettingsView()
+        case .collections:
+            CollectionsView()
+        case .collectionDetail(let id):
+            CollectionDetailView(collectionID: id)
         case .posterWall:
             PosterWallView()
         case .detail(let mediaRoute):

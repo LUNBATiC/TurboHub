@@ -3,6 +3,7 @@ import SwiftUI
 struct HistoryView: View {
     @Environment(AppModel.self) private var app
     @State private var tab: ListTab = .watching
+    @State private var collectionTarget: CollectionPickerTarget?
 
     enum ListTab {
         case watching
@@ -42,6 +43,10 @@ struct HistoryView: View {
         .toolbar(.hidden, for: .navigationBar)
         .preferredColorScheme(.dark)
         .environment(\.posterOrigin, app.session?.posterOrigin)
+        .sheet(item: $collectionTarget) { target in
+            CollectionPickerSheet(target: target)
+                .environment(app)
+        }
     }
 
     private var tabBar: some View {
@@ -243,6 +248,18 @@ struct HistoryView: View {
             .buttonStyle(.plain)
 
             Button {
+                collectionTarget = collectionTarget(for: favorite)
+            } label: {
+                Image(systemName: "text.badge.plus")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.thAccent)
+                    .frame(width: 34, height: 34)
+                    .background(Color.white.opacity(0.06), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("加入片单")
+
+            Button {
                 app.removeFavorite(id: favorite.id)
             } label: {
                 Image(systemName: "bookmark.slash")
@@ -257,6 +274,18 @@ struct HistoryView: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(radius: 20, tint: Color(hex: 0x18151E), tintOpacity: 0.70)
+    }
+
+    private func collectionTarget(for favorite: MediaFavorite) -> CollectionPickerTarget {
+        CollectionPickerTarget(
+            libraryID: favorite.libraryID,
+            libraryName: favorite.libraryName,
+            siteKey: favorite.siteKey,
+            siteName: favorite.siteName,
+            item: MediaItem(id: favorite.itemID, title: favorite.itemTitle, poster: favorite.posterURL, remarks: favorite.remarks),
+            posterURL: favorite.posterURL,
+            posterOrigin: favorite.libraryID == app.session?.libraryID ? app.session?.posterOrigin : nil
+        )
     }
 
     @ViewBuilder

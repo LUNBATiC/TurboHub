@@ -331,6 +331,81 @@ public struct MediaFavorite: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+public struct MediaCollectionItem: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var libraryID: UUID
+    public var libraryName: String
+    public var siteKey: String
+    public var siteName: String
+    public var itemID: String
+    public var itemTitle: String
+    public var posterURL: String?
+    public var posterOrigin: String?
+    public var remarks: String?
+    public var year: String?
+    public var addedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        libraryID: UUID,
+        libraryName: String,
+        siteKey: String,
+        siteName: String,
+        itemID: String,
+        itemTitle: String,
+        posterURL: String? = nil,
+        posterOrigin: String? = nil,
+        remarks: String? = nil,
+        year: String? = nil,
+        addedAt: Date = Date()
+    ) {
+        self.id = id
+        self.libraryID = libraryID
+        self.libraryName = libraryName
+        self.siteKey = siteKey
+        self.siteName = siteName
+        self.itemID = itemID
+        self.itemTitle = itemTitle
+        self.posterURL = posterURL
+        self.posterOrigin = posterOrigin
+        self.remarks = remarks
+        self.year = year
+        self.addedAt = addedAt
+    }
+
+    public var mediaItem: MediaItem {
+        MediaItem(id: itemID, title: itemTitle, poster: posterURL, remarks: remarks, year: year)
+    }
+}
+
+public struct MediaCollection: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var icon: String
+    public var summary: String?
+    public var items: [MediaCollectionItem]
+    public var createdAt: Date
+    public var updatedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        icon: String = "🎬",
+        summary: String? = nil,
+        items: [MediaCollectionItem] = [],
+        createdAt: Date = Date(),
+        updatedAt: Date = Date()
+    ) {
+        self.id = id
+        self.name = name
+        self.icon = icon
+        self.summary = summary
+        self.items = items
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
 public struct PlaybackHistoryEntry: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var libraryID: UUID

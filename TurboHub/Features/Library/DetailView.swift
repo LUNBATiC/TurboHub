@@ -40,6 +40,7 @@ struct DetailView: View {
     @State private var tmdbLoading = false
     @State private var showTMDBPicker = false
     @State private var showFavoriteSheet = false
+    @State private var collectionTarget: CollectionPickerTarget?
 
     private var session: ActiveSession? { app.session }
     private var site: OpenSite? {
@@ -120,6 +121,10 @@ struct DetailView: View {
                 initialLineIndex: selectedLineIndex
             )
             .environment(app)
+        }
+        .sheet(item: $collectionTarget) { target in
+            CollectionPickerSheet(target: target)
+                .environment(app)
         }
         .sheet(isPresented: $showShare) {
             ShareSheet(items: shareItems)
@@ -425,6 +430,20 @@ struct DetailView: View {
         }
     }
 
+    private var collectionTargetForCurrentItem: CollectionPickerTarget? {
+        guard let libraryID = session?.libraryID ?? app.activeLibraryID else { return nil }
+        let libraryName = session?.library.displayName ?? app.activeLibrary?.displayName ?? "当前媒体库"
+        return CollectionPickerTarget(
+            libraryID: libraryID,
+            libraryName: libraryName,
+            siteKey: route.siteKey,
+            siteName: site?.name ?? session?.selectedSiteName ?? "当前站点",
+            item: currentItem,
+            posterURL: app.tvMetadata.posterURL(for: currentItem, siteKey: route.siteKey),
+            posterOrigin: session?.posterOrigin
+        )
+    }
+
     private func splitNames(_ raw: String?) -> [String] {
         guard let raw else { return [] }
         return raw.components(separatedBy: CharacterSet(charactersIn: ",，、/|;；\n"))
@@ -474,6 +493,14 @@ struct DetailView: View {
                 showFavoriteSheet = true
             }
             .accessibilityLabel("收藏")
+            GlassCircleButton(systemName: "text.badge.plus", size: 40) {
+                if let target = collectionTargetForCurrentItem {
+                    collectionTarget = target
+                } else {
+                    app.showBanner("当前没有可用的媒体库，无法加入片单", kind: .info)
+                }
+            }
+            .accessibilityLabel("加入片单")
             GlassCircleButton(systemName: "square.and.arrow.up", size: 40) {
                 shareItems = [shareText]
                 showShare = true
@@ -1040,7 +1067,9 @@ struct DetailView: View {
                 item: result.item,
                 siteKey: route.siteKey,
                 siteName: site.name,
-                category: result.item.typeName
+                category: result.item.typeName,
+                libraryID: session.libraryID,
+                libraryName: session.library.displayName
             )
             Task { await loadTMDBMetadata(for: result.item) }
             if result.lines.isEmpty {

@@ -440,13 +440,15 @@ private struct BrowseContentView: View {
         }
         let siteName = session.selectedSiteName
         let category = session.sectionTitle
+        let libraryID = session.libraryID
+        let libraryName = session.library.displayName
         if session.items.count > registeredItemCount {
             let fresh = Array(session.items[registeredItemCount...])
             registeredItemCount = session.items.count
-            app.tvMetadata.register(items: fresh, siteKey: siteKey, siteName: siteName, category: category)
+            app.tvMetadata.register(items: fresh, siteKey: siteKey, siteName: siteName, category: category, libraryID: libraryID, libraryName: libraryName)
         }
         if let homeItems = session.home?.items, !homeItems.isEmpty {
-            app.tvMetadata.register(items: homeItems, siteKey: siteKey, siteName: siteName, category: "推荐")
+            app.tvMetadata.register(items: homeItems, siteKey: siteKey, siteName: siteName, category: "推荐", libraryID: libraryID, libraryName: libraryName)
         }
     }
 

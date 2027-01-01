@@ -10,6 +10,8 @@ struct TVPosterWallEntry: Codable, Hashable, Identifiable {
     var item: MediaItem
     var lastSeenAt: Date
     var category: String? = nil
+    var libraryID: UUID? = nil
+    var libraryName: String? = nil
 
     var id: String { key }
 }
@@ -212,7 +214,7 @@ final class TVMetadataHub {
     // MARK: - Tracking items
 
     /// Remembers every item the user sees and starts resolving its TMDB poster in the background.
-    func register(items: [MediaItem], siteKey: String, siteName: String?, category: String? = nil) {
+    func register(items: [MediaItem], siteKey: String, siteName: String?, category: String? = nil, libraryID: UUID? = nil, libraryName: String? = nil) {
         guard !items.isEmpty else { return }
         var changed = false
         let now = Date()
@@ -231,6 +233,14 @@ final class TVMetadataHub {
                     entry.category = normalizedCategory
                     dirty = true
                 }
+                if let libraryID, entry.libraryID != libraryID {
+                    entry.libraryID = libraryID
+                    dirty = true
+                }
+                if let libraryName, entry.libraryName != libraryName {
+                    entry.libraryName = libraryName
+                    dirty = true
+                }
                 entry.lastSeenAt = now
                 wallEntries[k] = entry
                 if dirty { changed = true }
@@ -241,7 +251,9 @@ final class TVMetadataHub {
                     siteName: siteName,
                     item: item,
                     lastSeenAt: now,
-                    category: normalizedCategory
+                    category: normalizedCategory,
+                    libraryID: libraryID,
+                    libraryName: libraryName
                 )
                 changed = true
             }
@@ -258,8 +270,8 @@ final class TVMetadataHub {
         enrich(items: items, siteKey: siteKey, force: false)
     }
 
-    func register(item: MediaItem, siteKey: String, siteName: String?, category: String? = nil) {
-        register(items: [item], siteKey: siteKey, siteName: siteName, category: category)
+    func register(item: MediaItem, siteKey: String, siteName: String?, category: String? = nil, libraryID: UUID? = nil, libraryName: String? = nil) {
+        register(items: [item], siteKey: siteKey, siteName: siteName, category: category, libraryID: libraryID, libraryName: libraryName)
     }
 
     // MARK: - Background metadata

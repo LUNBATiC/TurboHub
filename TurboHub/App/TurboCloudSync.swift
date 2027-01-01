@@ -231,6 +231,10 @@ enum TurboCloudSyncService {
            favoritesData.count <= 512 * 1024 {
             archive.files["favorites.json"] = favoritesData
         }
+        if let collectionsData = try? Data(contentsOf: rootURL.appendingPathComponent("collections.json")),
+           collectionsData.count <= 1024 * 1024 {
+            archive.files["collections.json"] = collectionsData
+        }
         if let diagnosticsData = try? Data(contentsOf: rootURL.appendingPathComponent("diagnostics.json")),
            diagnosticsData.count <= 512 * 1024 {
             archive.files["diagnostics.json"] = diagnosticsData
@@ -663,6 +667,7 @@ final class CloudSyncModel {
             rootURL.appendingPathComponent("libraries.json"),
             rootURL.appendingPathComponent("history.json"),
             rootURL.appendingPathComponent("favorites.json"),
+            rootURL.appendingPathComponent("collections.json"),
             rootURL.appendingPathComponent("SharedCredentials"),
             rootURL.appendingPathComponent("TMDB"),
             rootURL.appendingPathComponent("Libraries")
