@@ -135,7 +135,7 @@ struct TVPairingSheet: View {
                     }
                     .buttonStyle(TVGlassButtonStyle())
                 }
-                .padding(.horizontal, 80)
+                .padding(.horizontal, 48)
                 .padding(.vertical, 40)
             }
         }
@@ -353,7 +353,7 @@ struct TVPhoneCenterView: View {
                         .frame(maxWidth: 760, alignment: .leading)
                     }
                 }
-                .padding(.horizontal, 80)
+                .padding(.horizontal, 48)
                 .padding(.vertical, 44)
             }
         }

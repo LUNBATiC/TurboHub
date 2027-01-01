@@ -1048,7 +1048,7 @@ struct TVEpisodePlaybackSheet: View {
 
                     playbackSection
                 }
-                .padding(.horizontal, 70)
+                .padding(.horizontal, 40)
                 .padding(.vertical, 34)
             }
         }

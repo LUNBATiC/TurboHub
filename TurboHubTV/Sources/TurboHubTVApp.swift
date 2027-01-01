@@ -67,7 +67,7 @@ struct TVRootView: View {
 
             if let banner = app.banner {
                 TVBannerOverlay(banner: banner)
-                    .padding(.horizontal, 80)
+                    .padding(.horizontal, 48)
                     .padding(.top, 26)
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(50)

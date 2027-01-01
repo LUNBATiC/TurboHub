@@ -58,7 +58,7 @@ struct TVSettingsView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 70)
+                .padding(.horizontal, 40)
                 .padding(.vertical, 34)
             }
         }
@@ -172,7 +172,7 @@ struct TVSourcesView: View {
                         .glassCard(radius: 26)
                     }
                 }
-                .padding(.horizontal, 70)
+                .padding(.horizontal, 40)
                 .padding(.vertical, 34)
             }
         }
@@ -337,7 +337,7 @@ struct TVCloudAccountsView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 70)
+                .padding(.horizontal, 40)
                 .padding(.vertical, 34)
             }
         }
@@ -537,7 +537,7 @@ struct TVMetadataSettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .glassCard(radius: 26)
                 }
-                .padding(.horizontal, 70)
+                .padding(.horizontal, 40)
                 .padding(.vertical, 34)
             }
         }
@@ -606,7 +606,7 @@ struct TVExternalPlayersView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 70)
+                .padding(.horizontal, 40)
                 .padding(.vertical, 34)
             }
         }
@@ -671,7 +671,7 @@ struct TVDiagnosticsView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 70)
+                .padding(.horizontal, 40)
                 .padding(.vertical, 34)
             }
         }
@@ -753,7 +753,7 @@ struct TVHistoryView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 70)
+                .padding(.horizontal, 40)
                 .padding(.vertical, 34)
             }
         }
@@ -806,7 +806,7 @@ struct TVAboutView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .glassCard(radius: 26)
                 }
-                .padding(.horizontal, 70)
+                .padding(.horizontal, 40)
                 .padding(.vertical, 34)
             }
         }

@@ -5,6 +5,8 @@ struct TVHomeView: View {
     @Environment(TVCompanionServer.self) private var companion
     @State private var showSitePicker = false
     @State private var showPairing = false
+    @State private var registeredSiteKey = ""
+    @State private var registeredItemCount = 0
 
     var body: some View {
         ZStack {
@@ -13,10 +15,20 @@ struct TVHomeView: View {
             if let session = app.session, app.activationError == nil {
                 browseContent(session: session)
                     .environment(\.posterOrigin, session.posterOrigin)
-                    .task(id: session.items.map(\.id).joined(separator: "|")) {
-                        app.tvMetadata.register(items: session.items, siteKey: session.selectedSite?.key ?? "", siteName: session.selectedSiteName)
-                        if let homeItems = session.home?.items {
-                            app.tvMetadata.register(items: homeItems, siteKey: session.selectedSite?.key ?? "", siteName: session.selectedSiteName)
+                    .task(id: "\(session.selectedSiteID ?? "")|\(session.items.count)|\(session.items.last?.id ?? "")") {
+                        let siteKey = session.selectedSite?.key ?? ""
+                        let siteName = session.selectedSiteName
+                        if registeredSiteKey != siteKey || session.items.count < registeredItemCount {
+                            registeredSiteKey = siteKey
+                            registeredItemCount = 0
+                        }
+                        if session.items.count > registeredItemCount {
+                            let fresh = Array(session.items[registeredItemCount...])
+                            registeredItemCount = session.items.count
+                            app.tvMetadata.register(items: fresh, siteKey: siteKey, siteName: siteName)
+                        }
+                        if let homeItems = session.home?.items, !homeItems.isEmpty {
+                            app.tvMetadata.register(items: homeItems, siteKey: siteKey, siteName: siteName)
                         }
                     }
             } else if let failure = app.activationError {
@@ -41,7 +53,7 @@ struct TVHomeView: View {
                         .buttonStyle(TVGlassButtonStyle())
                     }
                 }
-                .padding(.horizontal, 100)
+                .padding(.horizontal, 48)
             } else {
                 VStack(spacing: 22) {
                     ProgressView()
@@ -378,7 +390,7 @@ struct TVSearchView: View {
                             .foregroundStyle(Color.thSecondary)
                     }
                 }
-                .padding(.horizontal, 66)
+                .padding(.horizontal, 40)
 
                 HStack(spacing: 12) {
                     TextField("输入片名关键词", text: $query)
@@ -392,7 +404,7 @@ struct TVSearchView: View {
                         .buttonStyle(TVGlassButtonStyle(prominent: true))
                         .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .padding(.horizontal, 66)
+                .padding(.horizontal, 40)
 
                 if let session {
                     if session.searchLoading {
@@ -447,7 +459,7 @@ struct TVSearchView: View {
                             .padding(.bottom, 50)
                         }
                         .environment(\.posterOrigin, session.posterOrigin)
-                        .task(id: session.searchItems.map(\.id).joined(separator: "|")) {
+                        .task(id: "\(session.selectedSiteID ?? "")|\(session.searchItems.count)|\(session.searchItems.last?.id ?? "")") {
                             app.tvMetadata.register(items: session.searchItems, siteKey: session.selectedSite?.key ?? "", siteName: session.selectedSiteName)
                         }
                     }
