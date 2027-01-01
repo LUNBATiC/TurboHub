@@ -18,10 +18,12 @@ struct TVPosterWallEntry: Codable, Hashable, Identifiable {
 
 /// Keeps TMDB artwork and the user's poster overrides on the Apple TV.
 ///
-/// The site feeds often have no `vod_pic` at all, so the home grid asks this hub for a poster instead of using
-/// `MediaItem.poster` directly. Metadata is resolved in the background (a few at a time, cached for 30 days),
-/// custom posters are written to `TMDB/overrides.json`, and the poster wall is rebuilt from every item the app
-/// has seen. `revision` changes whenever artwork changes, which is what makes SwiftUI repaint the wall live.
+/// Site data always comes first: an item's own poster, title, year and synopsis are shown as the source
+/// provides them. TMDB metadata only fills gaps (missing poster/overview) or replaces a field when the user
+/// manually matches a TMDB title or saves a custom poster. Metadata is resolved in the background (a few at
+/// a time, cached for 30 days), custom posters are written to `TMDB/overrides.json`, and the poster wall is
+/// rebuilt from every item the app has seen. `revision` changes whenever artwork changes, which is what makes
+/// SwiftUI repaint the wall live.
 @MainActor
 @Observable
 final class TVMetadataHub {
@@ -116,39 +118,48 @@ final class TVMetadataHub {
         return value?.hasCustomArtwork == true
     }
 
+    /// True when the user picked a TMDB match by hand (on this device or saved earlier on the phone).
+    /// Only then does TMDB metadata take priority over the site's own poster and text.
+    func hasManualSelection(siteKey: String, itemID: String) -> Bool {
+        let k = key(siteKey: siteKey, itemID: itemID)
+        return overrides[k]?.selection != nil || legacyMatches[k] != nil
+    }
+
     // MARK: - Resolved artwork
 
     func posterURL(for item: MediaItem, siteKey: String) -> String? {
         let k = key(siteKey: siteKey, itemID: item.id)
         if let custom = nonEmpty(overrides[k]?.posterURL) { return custom }
-        if let tmdb = nonEmpty(cache[k]?.posterURL) { return tmdb }
-        return nonEmpty(item.poster)
+        if hasManualSelection(siteKey: siteKey, itemID: item.id), let tmdb = nonEmpty(cache[k]?.posterURL) { return tmdb }
+        return nonEmpty(item.poster) ?? nonEmpty(cache[k]?.posterURL)
     }
 
     func backdropURL(for item: MediaItem, siteKey: String) -> String? {
         let k = key(siteKey: siteKey, itemID: item.id)
         if let custom = nonEmpty(overrides[k]?.backdropURL) { return custom }
-        if let tmdb = nonEmpty(cache[k]?.backdropURL) { return tmdb }
-        return nonEmpty(item.poster)
+        if hasManualSelection(siteKey: siteKey, itemID: item.id), let tmdb = nonEmpty(cache[k]?.backdropURL) { return tmdb }
+        return nonEmpty(item.poster) ?? nonEmpty(cache[k]?.backdropURL)
     }
 
     func displayTitle(for item: MediaItem, siteKey: String) -> String {
         let k = key(siteKey: siteKey, itemID: item.id)
         if let custom = nonEmpty(overrides[k]?.title) { return custom }
-        if let tmdb = nonEmpty(cache[k]?.title) { return tmdb }
-        return item.title
+        if hasManualSelection(siteKey: siteKey, itemID: item.id), let tmdb = nonEmpty(cache[k]?.title) { return tmdb }
+        if let original = nonEmpty(item.title) { return original }
+        return nonEmpty(cache[k]?.title) ?? item.title
     }
 
     func displayOverview(for item: MediaItem, siteKey: String) -> String? {
         let k = key(siteKey: siteKey, itemID: item.id)
         if let custom = nonEmpty(overrides[k]?.overview) { return custom }
-        if let tmdb = nonEmpty(cache[k]?.overview) { return tmdb }
-        return nonEmpty(item.content)
+        if hasManualSelection(siteKey: siteKey, itemID: item.id), let tmdb = nonEmpty(cache[k]?.overview) { return tmdb }
+        return nonEmpty(item.content) ?? nonEmpty(cache[k]?.overview)
     }
 
     func displayYear(for item: MediaItem, siteKey: String) -> String? {
         let k = key(siteKey: siteKey, itemID: item.id)
-        return cache[k]?.year ?? nonEmpty(item.year)
+        if hasManualSelection(siteKey: siteKey, itemID: item.id), let tmdb = nonEmpty(cache[k]?.year) { return tmdb }
+        return nonEmpty(item.year) ?? nonEmpty(cache[k]?.year)
     }
 
     func displayRating(for item: MediaItem, siteKey: String) -> Double? {
@@ -162,7 +173,10 @@ final class TVMetadataHub {
     }
 
     func displayLogoURL(for item: MediaItem, siteKey: String) -> String? {
-        cache[key(siteKey: siteKey, itemID: item.id)]?.logoURL
+        let k = key(siteKey: siteKey, itemID: item.id)
+        // The site's own title text wins unless the user matched TMDB by hand or the site title is missing.
+        guard hasManualSelection(siteKey: siteKey, itemID: item.id) || nonEmpty(item.title) == nil else { return nil }
+        return nonEmpty(cache[k]?.logoURL)
     }
 
     func displayCategory(for entry: TVPosterWallEntry) -> String? {
@@ -445,6 +459,8 @@ final class TVMetadataHub {
         let k = key(siteKey: siteKey, itemID: itemID)
         overrides.removeValue(forKey: k)
         TMDBOverrideStore.clear(rootURL: rootURL, siteKey: siteKey, itemID: itemID)
+        legacyMatches.removeValue(forKey: k)
+        TMDBMatchStore.clear(rootURL: rootURL, siteKey: siteKey, itemID: itemID)
         artworkRevision &+= 1
         overrideRevision &+= 1
         revision &+= 1

@@ -329,13 +329,13 @@ struct TVPosterEditorView: View {
                             .padding(.horizontal, 14)
                             .frame(height: 48)
                             .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        TextField("显示片名（留空使用 TMDB / 站点）", text: $title)
+                        TextField("显示片名（留空使用站点 / TMDB）", text: $title)
                             .textFieldStyle(.plain)
                             .font(.system(size: 20))
                             .padding(.horizontal, 14)
                             .frame(height: 48)
                             .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        TextField("自定义简介（留空使用 TMDB / 站点）", text: $overview, axis: .vertical)
+                        TextField("自定义简介（留空使用站点 / TMDB）", text: $overview, axis: .vertical)
                             .lineLimit(3...6)
                             .textFieldStyle(.plain)
                             .font(.system(size: 20))
@@ -405,7 +405,7 @@ struct TVPosterEditorView: View {
                                 backdropURL = ""
                                 title = ""
                                 overview = ""
-                                message = "已恢复 TMDB / 站点数据"
+                                message = "已恢复站点原本资料与海报"
                             }
                             .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                             Button {

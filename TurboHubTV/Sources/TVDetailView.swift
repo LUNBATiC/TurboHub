@@ -270,7 +270,10 @@ struct TVDetailView: View {
     }
 
     private var heroTitle: some View {
-        let logo = app.tvMetadata.displayLogoURL(for: currentItem, siteKey: route.siteKey) ?? tmdbDetails?.logoURL
+        let hub = app.tvMetadata
+        let titleMissing = currentItem.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let useTMDBLogo = hub.hasManualSelection(siteKey: route.siteKey, itemID: currentItem.id) || titleMissing
+        let logo = useTMDBLogo ? (hub.displayLogoURL(for: currentItem, siteKey: route.siteKey) ?? tmdbDetails?.logoURL) : nil
         return Group {
             if let logo, let url = ImageURL.resolve(logo, origin: nil) {
                 AsyncImage(url: url) { phase in
@@ -508,9 +511,18 @@ struct TVDetailView: View {
         let order = EpisodeOrderResolver.info(for: episode.name, index: orderIndex)
         let tmdbEpisode = tmdbEpisode(for: episode, orderIndex: orderIndex)
         let entry = historyEntry(line: line, episode: episode)
-        let thumbnail = tmdbEpisode?.stillURL ?? currentItem.poster
-        let title = (tmdbEpisode?.title?.isEmpty == false) ? tmdbEpisode!.title! : episode.name
-        let bottom = tmdbEpisode?.runtime.flatMap { $0 > 0 ? "\($0) 分钟" : nil } ?? MediaFileClassifier.sizeLabel(from: episode.name)
+        let manual = app.tvMetadata.hasManualSelection(siteKey: route.siteKey, itemID: currentItem.id)
+        let tmdbTitle = tmdbEpisode?.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tmdbStill = tmdbEpisode?.stillURL
+        let originalName = episode.name
+        let thumbnail: String? = manual
+            ? ((tmdbStill?.isEmpty == false ? tmdbStill : nil) ?? currentItem.poster)
+            : (currentItem.poster ?? (tmdbStill?.isEmpty == false ? tmdbStill : nil))
+        let title: String = manual
+            ? ((tmdbTitle?.isEmpty == false ? tmdbTitle : nil) ?? originalName)
+            : (originalName.isEmpty ? (tmdbTitle ?? originalName) : originalName)
+        let runtimeLabel = tmdbEpisode?.runtime.flatMap { $0 > 0 ? "\($0) 分钟" : nil }
+        let bottom = MediaFileClassifier.sizeLabel(from: episode.name) ?? runtimeLabel
         let quality = TVMediaQualityParser.parse(episode.name + " " + line.name + " " + currentItem.title)
         return Button {
             presentPlayerChooser(TVEpisodePlaybackTarget(line: line, episode: episode, item: currentItem, orderIndex: orderIndex))
