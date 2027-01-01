@@ -86,6 +86,7 @@ final class AppModel {
     var libraries: [MediaLibrary]
     var activeLibraryID: UUID?
     var history: [PlaybackHistoryEntry]
+    var favorites: [MediaFavorite]
     var diagnostics: [DiagnosticEvent]
 
     var session: ActiveSession?
@@ -110,6 +111,7 @@ final class AppModel {
         self.cloudSync = CloudSyncModel(rootURL: repository.rootURL)
         self.libraries = repository.loadLibraries()
         self.history = repository.loadHistory()
+        self.favorites = repository.loadFavorites()
         self.diagnostics = repository.loadDiagnostics()
         let saved = UserDefaults.standard.string(forKey: Self.activeLibraryKey).flatMap(UUID.init(uuidString:))
         if let saved, libraries.contains(where: { $0.id == saved }) {
@@ -146,6 +148,130 @@ final class AppModel {
     var historyForActiveLibrary: [PlaybackHistoryEntry] {
         guard let activeLibraryID else { return history }
         return history.filter { $0.libraryID == activeLibraryID }
+    }
+
+    private func historyDate(_ entry: PlaybackHistoryEntry) -> Date {
+        max(entry.playedAt, entry.progressUpdatedAt ?? .distantPast)
+    }
+
+    /// Full 正在追剧 list, newest watch first (callback progress and completion come only from real callbacks).
+    func sortedHistoryForActiveLibrary() -> [PlaybackHistoryEntry] {
+        historyForActiveLibrary.sorted { historyDate($0) > historyDate($1) }
+    }
+
+    func latestHistoryEntry(siteKey: String, itemID: String, lineFlag: String? = nil, episodeID: String? = nil, libraryID: UUID? = nil) -> PlaybackHistoryEntry? {
+        let targetLibrary = libraryID ?? activeLibraryID
+        return history.filter { entry in
+            if let targetLibrary, entry.libraryID != targetLibrary { return false }
+            guard entry.siteKey == siteKey, entry.itemID == itemID else { return false }
+            if let lineFlag, entry.lineFlag != lineFlag { return false }
+            if let episodeID, entry.episodeID != episodeID { return false }
+            return true
+        }.max { historyDate($0) < historyDate($1) }
+    }
+
+    func latestHistoryEntry(for favorite: MediaFavorite) -> PlaybackHistoryEntry? {
+        latestHistoryEntry(
+            siteKey: favorite.siteKey,
+            itemID: favorite.itemID,
+            lineFlag: favorite.scope == .title ? nil : favorite.lineFlag,
+            episodeID: favorite.scope == .episode ? favorite.episodeID : nil,
+            libraryID: favorite.libraryID
+        )
+    }
+
+    var favoritesForActiveLibrary: [MediaFavorite] {
+        guard let activeLibraryID else { return favorites }
+        return favorites.filter { $0.libraryID == activeLibraryID }
+    }
+
+    func sortedFavoritesForActiveLibrary() -> [MediaFavorite] {
+        favoritesForActiveLibrary.sorted { lhs, rhs in
+            let left = latestHistoryEntry(for: lhs).map(historyDate) ?? lhs.createdAt
+            let right = latestHistoryEntry(for: rhs).map(historyDate) ?? rhs.createdAt
+            return left > right
+        }
+    }
+
+    func favoriteMatch(siteKey: String, itemID: String, scope: FavoriteScope, lineFlag: String?, episodeID: String?) -> MediaFavorite? {
+        let libraryID = session?.libraryID ?? activeLibraryID
+        return favorites.first { favorite in
+            guard favorite.siteKey == siteKey, favorite.itemID == itemID, favorite.scope == scope else { return false }
+            if let libraryID, favorite.libraryID != libraryID { return false }
+            if scope == .title { return true }
+            guard favorite.lineFlag == lineFlag else { return false }
+            if scope == .line { return true }
+            return favorite.episodeID == episodeID
+        }
+    }
+
+    func isFavorited(siteKey: String, itemID: String, scope: FavoriteScope, lineFlag: String? = nil, episodeID: String? = nil) -> Bool {
+        favoriteMatch(siteKey: siteKey, itemID: itemID, scope: scope, lineFlag: lineFlag, episodeID: episodeID) != nil
+    }
+
+    /// Toggles a favorite for a whole title, one line, or one episode. Returns true when it was added.
+    @discardableResult
+    func toggleFavorite(item: MediaItem, siteKey: String, siteName: String, scope: FavoriteScope, line: PlayLine?, episode: Episode?) -> Bool {
+        let libraryID = session?.libraryID ?? activeLibraryID
+        guard let libraryID, let library = libraries.first(where: { $0.id == libraryID }) else { return false }
+        let lineFlag = scope == .title ? nil : line?.flag
+        let lineName = scope == .title ? nil : line?.name
+        let episodeID = scope == .episode ? episode?.episodeID : nil
+        let episodeName = scope == .episode ? episode?.name : nil
+        if let existing = favoriteMatch(siteKey: siteKey, itemID: item.id, scope: scope, lineFlag: lineFlag, episodeID: episodeID) {
+            favorites.removeAll { $0.id == existing.id }
+            try? repository.saveFavorites(favorites)
+            log(.info, stage: "收藏", message: "已取消收藏 \(item.title)", detail: existing.scopeLabel)
+            return false
+        }
+        let favorite = MediaFavorite(
+            libraryID: libraryID,
+            libraryName: library.displayName,
+            siteKey: siteKey,
+            siteName: siteName,
+            itemID: item.id,
+            itemTitle: item.title,
+            posterURL: item.poster,
+            remarks: item.remarks,
+            scope: scope,
+            lineFlag: lineFlag,
+            lineName: lineName,
+            episodeID: episodeID,
+            episodeName: episodeName
+        )
+        favorites.insert(favorite, at: 0)
+        try? repository.saveFavorites(favorites)
+        log(.info, stage: "收藏", message: "已收藏 \(item.title)", detail: favorite.scopeLabel)
+        return true
+    }
+
+    func removeFavorite(id: UUID) {
+        favorites.removeAll { $0.id == id }
+        try? repository.saveFavorites(favorites)
+    }
+
+    func removeHistoryEntry(id: UUID) {
+        history.removeAll { $0.id == id }
+        try? repository.saveHistory(history)
+    }
+
+    func openFavorite(_ favorite: MediaFavorite) async {
+        if activeLibraryID != favorite.libraryID || session?.libraryID != favorite.libraryID {
+            await activateLibrary(id: favorite.libraryID)
+        }
+        guard let session else { return }
+        if let site = session.sites.first(where: { $0.key == favorite.siteKey }) {
+            if session.selectedSiteID != site.id {
+                await chooseSite(site)
+            }
+            let item = MediaItem(id: favorite.itemID, title: favorite.itemTitle, poster: favorite.posterURL, remarks: favorite.remarks)
+            let route = MediaRoute(siteKey: site.key, item: item)
+            if !path.contains(.detail(route)) {
+                path.append(.detail(route))
+            }
+        } else {
+            showBanner("这个条目所属的站点已不在当前配置里", kind: .error)
+        }
     }
 
     /// Latest entry per title for the "正在追剧" row.
@@ -221,6 +347,7 @@ final class AppModel {
     func reloadAfterCloudSync() async {
         libraries = repository.loadLibraries()
         history = repository.loadHistory()
+        favorites = repository.loadFavorites()
         diagnostics = repository.loadDiagnostics()
         tvMetadata.reloadFromDisk()
         let saved = UserDefaults.standard.string(forKey: Self.activeLibraryKey).flatMap(UUID.init(uuidString:))
@@ -650,6 +777,8 @@ final class AppModel {
         repository.removeLibraryFiles(for: id)
         history.removeAll { $0.libraryID == id }
         try? repository.saveHistory(history)
+        favorites.removeAll { $0.libraryID == id }
+        try? repository.saveFavorites(favorites)
         log(.warning, stage: "媒体库", message: "已删除媒体库 \(removed.displayName)")
         if wasActive {
             session = nil

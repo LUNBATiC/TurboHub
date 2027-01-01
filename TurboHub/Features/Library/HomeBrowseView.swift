@@ -25,6 +25,7 @@ struct HomeBrowseView: View {
                 FloatingQuickBar(
                     onSources: { withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) { showSourcePicker = true } },
                     onSearch: { app.path.append(.search) },
+                    onLibrary: { app.path.append(.history) },
                     onSettings: { app.path.append(.settings) }
                 )
                 .padding(.leading, 18)
@@ -170,6 +171,7 @@ private struct ActivationErrorView: View {
 private struct FloatingQuickBar: View {
     let onSources: () -> Void
     let onSearch: () -> Void
+    let onLibrary: () -> Void
     let onSettings: () -> Void
 
     var body: some View {
@@ -178,6 +180,8 @@ private struct FloatingQuickBar: View {
                 .accessibilityLabel("切换来源")
             GlassCircleButton(systemName: "magnifyingglass", size: 46, action: onSearch)
                 .accessibilityLabel("搜索")
+            GlassCircleButton(systemName: "bookmark.fill", size: 46, action: onLibrary)
+                .accessibilityLabel("我的收藏与追剧")
             GlassCircleButton(systemName: "gearshape.fill", size: 46, action: onSettings)
                 .accessibilityLabel("设置")
         }

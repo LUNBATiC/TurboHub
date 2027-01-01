@@ -227,6 +227,10 @@ enum TurboCloudSyncService {
             archive.files["history.json"] = try encoder.encode(filtered)
             archive.summary.history = filtered.count
         }
+        if let favoritesData = try? Data(contentsOf: rootURL.appendingPathComponent("favorites.json")),
+           favoritesData.count <= 512 * 1024 {
+            archive.files["favorites.json"] = favoritesData
+        }
         if let diagnosticsData = try? Data(contentsOf: rootURL.appendingPathComponent("diagnostics.json")),
            diagnosticsData.count <= 512 * 1024 {
             archive.files["diagnostics.json"] = diagnosticsData

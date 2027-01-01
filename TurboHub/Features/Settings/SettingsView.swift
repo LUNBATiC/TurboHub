@@ -33,9 +33,10 @@ struct SettingsView: View {
                             ) { app.path.append(.externalPlayers) }
                             RowDivider()
                             SettingsRow(
-                                icon: "clock.arrow.circlepath",
-                                title: "正在追剧与观看记录",
-                                subtitle: "续播位置、打开记录与回传进度"
+                                icon: "bookmark.fill",
+                                title: "我的收藏与追剧",
+                                subtitle: "收藏整部影片/线路/剧集，查看外部播放器回传的进度与已看完状态",
+                                trailingText: "\(app.favoritesForActiveLibrary.count) 收藏 · \(app.sortedHistoryForActiveLibrary().count) 记录"
                             ) { app.path.append(.history) }
                         }
                     }

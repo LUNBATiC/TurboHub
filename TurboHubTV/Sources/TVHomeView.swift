@@ -88,6 +88,7 @@ struct TVHomeView: View {
                         onSite: { showActionPanel = false; showSitePicker = true },
                         onSearch: { showActionPanel = false; app.path.append(.search) },
                         onWall: { showActionPanel = false; app.path.append(.posterWall) },
+                        onLibrary: { showActionPanel = false; app.path.append(.history) },
                         onPairing: { showActionPanel = false; showPairing = true },
                         onRefresh: { showActionPanel = false; Task { await app.refreshActiveLibrary() } },
                         onSettings: { showActionPanel = false; app.path.append(.settings) }
@@ -683,11 +684,12 @@ struct TVHomeActionPanel: View {
     let onSite: () -> Void
     let onSearch: () -> Void
     let onWall: () -> Void
+    let onLibrary: () -> Void
     let onPairing: () -> Void
     let onRefresh: () -> Void
     let onSettings: () -> Void
 
-    private enum Action: Hashable { case site, search, wall, pairing, refresh, settings }
+    private enum Action: Hashable { case site, search, wall, library, pairing, refresh, settings }
     @FocusState private var focused: Action?
 
     var body: some View {
@@ -704,6 +706,7 @@ struct TVHomeActionPanel: View {
                 tile("切换站点", icon: "square.stack.3d.up.fill", action: .site, perform: onSite)
                 tile("搜索", icon: "magnifyingglass", action: .search, perform: onSearch)
                 tile("海报墙", icon: "rectangle.grid.3x2.fill", action: .wall, perform: onWall)
+                tile("我的追剧", icon: "bookmark.fill", action: .library, perform: onLibrary)
                 tile("手机配置", icon: "qrcode", action: .pairing, perform: onPairing)
                 tile("刷新", icon: "arrow.clockwise", action: .refresh, perform: onRefresh)
                 tile("设置", icon: "gearshape.fill", action: .settings, perform: onSettings)

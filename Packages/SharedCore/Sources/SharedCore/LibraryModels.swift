@@ -104,6 +104,7 @@ public final class LibraryRepository {
 
     private var librariesURL: URL { rootURL.appendingPathComponent("libraries.json") }
     private var historyURL: URL { rootURL.appendingPathComponent("history.json") }
+    private var favoritesURL: URL { rootURL.appendingPathComponent("favorites.json") }
     private var diagnosticsURL: URL { rootURL.appendingPathComponent("diagnostics.json") }
 
     private func encoder() -> JSONEncoder {
@@ -143,6 +144,19 @@ public final class LibraryRepository {
         try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
         let data = try encoder().encode(entries)
         try data.write(to: historyURL, options: .atomic)
+    }
+
+    // MARK: Favorites
+
+    public func loadFavorites() -> [MediaFavorite] {
+        guard let data = try? Data(contentsOf: favoritesURL) else { return [] }
+        return (try? decoder().decode([MediaFavorite].self, from: data)) ?? []
+    }
+
+    public func saveFavorites(_ entries: [MediaFavorite]) throws {
+        try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        let data = try encoder().encode(entries)
+        try data.write(to: favoritesURL, options: .atomic)
     }
 
     public func loadDiagnostics() -> [DiagnosticEvent] {

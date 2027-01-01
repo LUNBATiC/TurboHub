@@ -50,7 +50,7 @@ struct TVSettingsView: View {
                         settingsTile(icon: "play.tv.fill", title: "外部播放器", subtitle: "Infuse / SenPlayer / Rex", emphasized: false) {
                             app.path.append(.externalPlayers)
                         }
-                        settingsTile(icon: "clock.arrow.circlepath", title: "观看历史", subtitle: "\(app.historyForActiveLibrary.count) 条记录", emphasized: false) {
+                        settingsTile(icon: "bookmark.fill", title: "我的收藏与追剧", subtitle: "\(app.favoritesForActiveLibrary.count) 个收藏 · \(app.sortedHistoryForActiveLibrary().count) 条观看记录", emphasized: false) {
                             app.path.append(.history)
                         }
                         settingsTile(icon: "doc.text.magnifyingglass", title: "诊断日志", subtitle: "\(app.diagnostics.count) 条记录", emphasized: false) {
@@ -696,11 +696,16 @@ struct TVDiagnosticsView: View {
 struct TVHistoryView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @State private var tab: ListTab = .watching
+
+    enum ListTab { case watching, favorites }
+
+    private var entries: [PlaybackHistoryEntry] { app.sortedHistoryForActiveLibrary() }
+    private var favorites: [MediaFavorite] { app.sortedFavoritesForActiveLibrary() }
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .plain)
-                .ignoresSafeArea()
+            PosterAmbientBackground(posterURL: app.tvMetadata.focusedPosterURL, style: .settings)
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack {
@@ -710,57 +715,218 @@ struct TVHistoryView: View {
                         .buttonStyle(TVGlassButtonStyle())
                         Spacer()
                     }
-                    Text("观看历史")
-                        .font(.system(size: 44, weight: .bold))
-                        .foregroundStyle(Color.thText)
-                    let entries = app.historyForActiveLibrary
-                    if entries.isEmpty {
-                        Text("还没有观看记录")
-                            .font(.system(size: 22))
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("我的追剧")
+                            .font(.system(size: 44, weight: .bold))
+                            .foregroundStyle(Color.white)
+                        Text("按最近观看排序；进度与已看完状态只来自外部播放器回调，未回传时只记录打开")
+                            .font(.system(size: 19))
                             .foregroundStyle(Color.thSecondary)
-                            .padding(26)
-                            .frame(maxWidth: .infinity)
-                            .glassCard(radius: 22)
+                    }
+                    HStack(spacing: 12) {
+                        tabButton(title: "正在追剧", count: entries.count, target: .watching)
+                        tabButton(title: "我的收藏", count: favorites.count, target: .favorites)
+                    }
+
+                    if tab == .watching {
+                        watchingContent
                     } else {
-                        VStack(spacing: 14) {
-                            ForEach(entries.prefix(60)) { entry in
-                                Button {
-                                    Task { await app.openHistoryEntry(entry) }
-                                } label: {
-                                    HStack(spacing: 16) {
-                                        VStack(alignment: .leading, spacing: 5) {
-                                            Text(entry.itemTitle)
-                                                .font(.system(size: 23, weight: .semibold))
-                                                .foregroundStyle(Color.thText)
-                                                .lineLimit(1)
-                                            Text("\(entry.episodeName) · \(entry.lineName) · \(entry.playerName ?? entry.libraryName)")
-                                                .font(.system(size: 16))
-                                                .foregroundStyle(Color.thSecondary)
-                                                .lineLimit(1)
-                                            if let progress = entry.progressSeconds, progress > 0 {
-                                                Text("进度 \(Int(progress / 60)) 分钟" + (entry.completed == true ? " · 已看完" : ""))
-                                                    .font(.system(size: 15, weight: .medium))
-                                                    .foregroundStyle(entry.completed == true ? Color.thGreen : Color.thAccent)
-                                            }
-                                        }
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.system(size: 17, weight: .semibold))
-                                            .foregroundStyle(Color.thTertiary)
-                                    }
-                                    .padding(20)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                                .buttonStyle(.card)
-                            }
-                        }
+                        favoritesContent
                     }
                 }
                 .padding(.horizontal, 40)
                 .padding(.vertical, 34)
+                .padding(.bottom, 40)
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private func tabButton(title: String, count: Int, target: ListTab) -> some View {
+        Button {
+            tab = target
+        } label: {
+            HStack(spacing: 8) {
+                Text(title)
+                Text("\(count)")
+                    .font(.system(size: 15, weight: .bold))
+                    .opacity(0.75)
+            }
+            .font(.system(size: 21, weight: .semibold))
+        }
+        .buttonStyle(TVGlassButtonStyle(prominent: tab == target))
+    }
+
+    @ViewBuilder
+    private var watchingContent: some View {
+        if entries.isEmpty {
+            emptyCard(icon: "clock.arrow.circlepath", title: "还没有观看记录", message: "从详情页把剧集交给外部播放器后，这里会记录打开过的条目、播放器和线路；收到带 position 的回调后，还会显示续播进度。")
+        } else {
+            VStack(spacing: 14) {
+                ForEach(entries) { entry in
+                    historyRow(entry)
+                }
+            }
+            Text("Infuse 的公开接口会回传播放位置；SenPlayer 已附带标准回调参数，返回 position 时记录，否则只记录打开过的条目。TurboHub 不会猜测或补写进度。")
+                .font(.system(size: 15))
+                .foregroundStyle(Color.thTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    private var favoritesContent: some View {
+        if favorites.isEmpty {
+            emptyCard(icon: "bookmark", title: "还没有收藏", message: "在影片详情页点收藏按钮，可以收藏整部影片、指定线路或指定剧集；收藏会显示在这里，并按最近观看排序。")
+        } else {
+            VStack(spacing: 14) {
+                ForEach(favorites) { favorite in
+                    favoriteRow(favorite)
+                }
+            }
+            Text("收藏只保存在本机。播放进度和已看完状态只来自外部播放器回调，没有回调时显示“仅记录打开”。")
+                .font(.system(size: 15))
+                .foregroundStyle(Color.thTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func emptyCard(icon: String, title: String, message: String) -> some View {
+        VStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 44, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.75))
+            Text(title)
+                .font(.system(size: 26, weight: .bold))
+                .foregroundStyle(Color.white)
+            Text(message)
+                .font(.system(size: 18))
+                .foregroundStyle(Color.thSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 820)
+        }
+        .padding(30)
+        .frame(maxWidth: .infinity)
+        .glassCard(radius: 24)
+    }
+
+    private func historyRow(_ entry: PlaybackHistoryEntry) -> some View {
+        HStack(spacing: 14) {
+            Button {
+                Task { await app.openHistoryEntry(entry) }
+            } label: {
+                HStack(spacing: 16) {
+                    PosterImage(rawURL: entry.posterURL)
+                        .frame(width: 70, height: 100)
+                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(entry.itemTitle)
+                            .font(.system(size: 23, weight: .semibold))
+                            .foregroundStyle(Color.white)
+                            .lineLimit(1)
+                        Text("\(entry.episodeName) · \(entry.lineName) · \(entry.playerName ?? entry.libraryName)")
+                            .font(.system(size: 16))
+                            .foregroundStyle(Color.thSecondary)
+                            .lineLimit(1)
+                        progressLine(entry)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Color.thTertiary)
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glassCard(radius: 20, tint: Color(hex: 0x211A2E), tintOpacity: 0.62)
+                .tvFocusLift(radius: 20, scale: 1.02)
+            }
+            .buttonStyle(.plain)
+
+            Button("清空") {
+                app.removeHistoryEntry(id: entry.id)
+            }
+            .buttonStyle(TVGlassButtonStyle())
+        }
+    }
+
+    private func favoriteRow(_ favorite: MediaFavorite) -> some View {
+        let history = app.latestHistoryEntry(for: favorite)
+        return HStack(spacing: 14) {
+            Button {
+                Task { await app.openFavorite(favorite) }
+            } label: {
+                HStack(spacing: 16) {
+                    PosterImage(rawURL: favorite.posterURL)
+                        .frame(width: 70, height: 100)
+                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 10) {
+                            Text(favorite.itemTitle)
+                                .font(.system(size: 23, weight: .semibold))
+                                .foregroundStyle(Color.white)
+                                .lineLimit(1)
+                            InfoBadge(text: favorite.scope == .title ? "整部" : (favorite.scope == .line ? "线路" : "剧集"), color: .thAccent)
+                        }
+                        Text(favorite.scopeLabel)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.86))
+                            .lineLimit(2)
+                        if let history {
+                            progressLine(history)
+                        } else {
+                            Text("尚未播放")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(Color.thTertiary)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Color.thTertiary)
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glassCard(radius: 20, tint: Color(hex: 0x211A2E), tintOpacity: 0.62)
+                .tvFocusLift(radius: 20, scale: 1.02)
+            }
+            .buttonStyle(.plain)
+
+            Button("取消收藏") {
+                app.removeFavorite(id: favorite.id)
+            }
+            .buttonStyle(TVGlassButtonStyle())
+        }
+    }
+
+    @ViewBuilder
+    private func progressLine(_ entry: PlaybackHistoryEntry) -> some View {
+        if let progress = entry.progressSeconds {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(entry.completed == true ? "已看完" : "看到 \(clock(progress))" + (entry.durationSeconds.map { " / \(clock($0))" } ?? ""))
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(entry.completed == true ? Color.thGreen : Color.thAccent)
+                Text("进度来自 \(entry.progressSource ?? entry.playerName ?? "回调")")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Color.thTertiary)
+            }
+        } else {
+            Text("未回传播放进度 · 仅记录打开")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Color.thSecondary)
+        }
+    }
+
+    private func clock(_ seconds: Double) -> String {
+        let total = Int(max(0, seconds))
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, secs)
+        }
+        return String(format: "%02d:%02d", minutes, secs)
     }
 }
 

@@ -39,6 +39,7 @@ struct DetailView: View {
     @State private var tmdbSelection: TMDBSelection?
     @State private var tmdbLoading = false
     @State private var showTMDBPicker = false
+    @State private var showFavoriteSheet = false
 
     private var session: ActiveSession? { app.session }
     private var site: OpenSite? {
@@ -108,6 +109,16 @@ struct DetailView: View {
                     }
                 }
             }
+            .environment(app)
+        }
+        .sheet(isPresented: $showFavoriteSheet) {
+            FavoritePickerSheet(
+                route: route,
+                item: currentItem,
+                siteName: site?.name ?? session?.library.displayName ?? "当前站点",
+                lines: lines,
+                initialLineIndex: selectedLineIndex
+            )
             .environment(app)
         }
         .sheet(isPresented: $showShare) {
@@ -380,6 +391,14 @@ struct DetailView: View {
     private var directorNames: [String] { splitNames(currentItem.director) }
     private var actorNames: [String] { splitNames(currentItem.actor) }
 
+    private var hasAnyFavorite: Bool {
+        let libraryID = session?.libraryID ?? app.activeLibraryID
+        return app.favorites.contains { favorite in
+            favorite.siteKey == route.siteKey && favorite.itemID == currentItem.id &&
+                (libraryID == nil || favorite.libraryID == libraryID)
+        }
+    }
+
     private func splitNames(_ raw: String?) -> [String] {
         guard let raw else { return [] }
         return raw.components(separatedBy: CharacterSet(charactersIn: ",，、/|;；\n"))
@@ -425,6 +444,10 @@ struct DetailView: View {
                 }
                 .accessibilityLabel("打开源设置中心")
             }
+            GlassCircleButton(systemName: hasAnyFavorite ? "bookmark.fill" : "bookmark", size: 40) {
+                showFavoriteSheet = true
+            }
+            .accessibilityLabel("收藏")
             GlassCircleButton(systemName: "square.and.arrow.up", size: 40) {
                 shareItems = [shareText]
                 showShare = true
@@ -893,9 +916,8 @@ struct DetailView: View {
         let episodes = orderedVideoEpisodes(for: line)
         guard !episodes.isEmpty else { return line.episodes[0] }
         let itemID = currentItem.id
-        if let entry = app.historyForActiveLibrary.first(where: {
-            $0.siteKey == route.siteKey && $0.itemID == itemID && $0.lineFlag == line.flag
-        }), let index = episodes.firstIndex(where: { $0.episodeID == entry.episodeID }) {
+        if let entry = app.latestHistoryEntry(siteKey: route.siteKey, itemID: itemID, lineFlag: line.flag),
+           let index = episodes.firstIndex(where: { $0.episodeID == entry.episodeID }) {
             if entry.completed == true, index + 1 < episodes.count {
                 return episodes[index + 1]
             }

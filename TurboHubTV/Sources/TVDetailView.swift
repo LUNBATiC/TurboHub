@@ -23,6 +23,7 @@ struct TVDetailView: View {
     @State private var tmdbLoading = false
     @State private var didLoad = false
     @State private var showPosterEditor = false
+    @State private var showFavoriteSheet = false
     @State private var lastArtworkRevision = 0
     @State private var launchStatus: String?
     @State private var launchError: String?
@@ -105,6 +106,16 @@ struct TVDetailView: View {
                 playerChooser(target)
             }
         }
+        .sheet(isPresented: $showFavoriteSheet) {
+            TVFavoritePickerView(
+                route: route,
+                item: currentItem,
+                siteName: site?.name ?? session?.library.displayName ?? "当前站点",
+                lines: lines,
+                initialLineIndex: selectedLineIndex
+            )
+            .environment(app)
+        }
         .sheet(isPresented: $showPosterEditor) {
             TVPosterEditorView(entry: TVPosterWallEntry(
                 key: app.tvMetadata.key(siteKey: route.siteKey, itemID: currentItem.id),
@@ -169,20 +180,29 @@ struct TVDetailView: View {
                 }
 
                 HStack(spacing: 14) {
-                    if let line = currentLine, let first = orderedVideoEpisodes(for: line).first {
+                    if let line = currentLine, let resume = resumeEpisode(for: line) {
+                        let effectiveRoute = MediaRoute(siteKey: route.siteKey, item: currentItem)
+                        let canResume = app.resumePosition(for: effectiveRoute, line: line, episode: resume.episode) != nil
                         Button {
                             presentPlayerChooser(TVEpisodePlaybackTarget(
                                 line: line,
-                                episode: first,
+                                episode: resume.episode,
                                 item: currentItem,
-                                orderIndex: 0
+                                orderIndex: resume.orderIndex
                             ))
                         } label: {
-                            Label("播放 \(EpisodeOrderResolver.info(for: first.name, index: 0).displayLabel)", systemImage: "play.fill")
+                            Label("\(canResume ? "续播" : "播放") \(EpisodeOrderResolver.info(for: resume.episode.name, index: resume.orderIndex).displayLabel)", systemImage: "play.fill")
                                 .font(.system(size: 23, weight: .bold))
                         }
                         .buttonStyle(TVGlassButtonStyle(prominent: true))
                     }
+                    Button {
+                        showFavoriteSheet = true
+                    } label: {
+                        Label(hasAnyFavorite ? "已收藏" : "收藏", systemImage: hasAnyFavorite ? "bookmark.fill" : "bookmark")
+                            .font(.system(size: 20, weight: .semibold))
+                    }
+                    .buttonStyle(TVGlassButtonStyle())
                     Button {
                         showPosterEditor = true
                     } label: {
@@ -524,6 +544,29 @@ struct TVDetailView: View {
         app.tvMetadata.backdropURL(for: currentItem, siteKey: route.siteKey) ?? tmdbDetails?.backdropURL ?? currentItem.poster
     }
 
+    private var hasAnyFavorite: Bool {
+        let libraryID = session?.libraryID ?? app.activeLibraryID
+        return app.favorites.contains { favorite in
+            favorite.siteKey == route.siteKey && favorite.itemID == currentItem.id &&
+                (libraryID == nil || favorite.libraryID == libraryID)
+        }
+    }
+
+    /// Resume the episode written by the last real player callback: same episode with its position, or the next
+    /// episode when the callback marked the previous one finished. No callback means no invented progress.
+    private func resumeEpisode(for line: PlayLine) -> (episode: Episode, orderIndex: Int)? {
+        let episodes = orderedVideoEpisodes(for: line)
+        guard !episodes.isEmpty else { return nil }
+        if let entry = app.latestHistoryEntry(siteKey: route.siteKey, itemID: currentItem.id, lineFlag: line.flag),
+           let index = episodes.firstIndex(where: { $0.episodeID == entry.episodeID }) {
+            if entry.completed == true, index + 1 < episodes.count {
+                return (episodes[index + 1], index + 1)
+            }
+            return (episodes[index], index)
+        }
+        return (episodes[0], 0)
+    }
+
     private func heroQualityTokens(detail: MediaDetail) -> [String] {
         var parts = [currentItem.title, currentItem.remarks ?? ""]
         if let line = currentLine {
@@ -659,11 +702,7 @@ struct TVDetailView: View {
     }
 
     private func historyEntry(line: PlayLine, episode: Episode) -> PlaybackHistoryEntry? {
-        let itemID = currentItem.id
-        return app.historyForActiveLibrary.first {
-            $0.siteKey == route.siteKey && $0.itemID == itemID &&
-                $0.lineFlag == line.flag && $0.episodeID == episode.episodeID
-        }
+        app.latestHistoryEntry(siteKey: route.siteKey, itemID: currentItem.id, lineFlag: line.flag, episodeID: episode.episodeID)
     }
 
     private func shortTime(_ seconds: Double) -> String {

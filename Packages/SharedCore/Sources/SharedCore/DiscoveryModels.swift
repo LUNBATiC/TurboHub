@@ -260,6 +260,77 @@ public struct PlayResolution: Codable, Hashable, Sendable {
     public var primaryOption: PlayOption? { options.first }
 }
 
+public enum FavoriteScope: String, Codable, Hashable, Sendable {
+    case title
+    case line
+    case episode
+}
+
+public struct MediaFavorite: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var libraryID: UUID
+    public var libraryName: String
+    public var siteKey: String
+    public var siteName: String
+    public var itemID: String
+    public var itemTitle: String
+    public var posterURL: String?
+    public var remarks: String?
+    public var scope: FavoriteScope
+    public var lineFlag: String?
+    public var lineName: String?
+    public var episodeID: String?
+    public var episodeName: String?
+    public var createdAt: Date
+    public var updatedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        libraryID: UUID,
+        libraryName: String,
+        siteKey: String,
+        siteName: String,
+        itemID: String,
+        itemTitle: String,
+        posterURL: String? = nil,
+        remarks: String? = nil,
+        scope: FavoriteScope,
+        lineFlag: String? = nil,
+        lineName: String? = nil,
+        episodeID: String? = nil,
+        episodeName: String? = nil,
+        createdAt: Date = Date(),
+        updatedAt: Date = Date()
+    ) {
+        self.id = id
+        self.libraryID = libraryID
+        self.libraryName = libraryName
+        self.siteKey = siteKey
+        self.siteName = siteName
+        self.itemID = itemID
+        self.itemTitle = itemTitle
+        self.posterURL = posterURL
+        self.remarks = remarks
+        self.scope = scope
+        self.lineFlag = lineFlag
+        self.lineName = lineName
+        self.episodeID = episodeID
+        self.episodeName = episodeName
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    public var scopeLabel: String {
+        switch scope {
+        case .title: return "整部影片"
+        case .line: return lineName.map { "线路 · \($0)" } ?? "指定线路"
+        case .episode:
+            let ep = episodeName ?? "指定剧集"
+            return lineName.map { "\(ep) · \($0)" } ?? ep
+        }
+    }
+}
+
 public struct PlaybackHistoryEntry: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var libraryID: UUID
