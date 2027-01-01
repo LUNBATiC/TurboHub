@@ -21,6 +21,7 @@ enum AppRoute: Hashable {
     case about
     case history
     case cloudAccounts
+    case cloudSync
     case metadata
     case detail(MediaRoute)
     case webCenter(URL)
@@ -80,6 +81,7 @@ struct CloudLoginPollResult {
 final class AppModel {
     let repository: LibraryRepository
     let tvMetadata: TVMetadataHub
+    let cloudSync: CloudSyncModel
 
     var libraries: [MediaLibrary]
     var activeLibraryID: UUID?
@@ -105,6 +107,7 @@ final class AppModel {
     init(repository: LibraryRepository = LibraryRepository(rootURL: LibraryRepository.defaultRootURL())) {
         self.repository = repository
         self.tvMetadata = TVMetadataHub(rootURL: repository.rootURL)
+        self.cloudSync = CloudSyncModel(rootURL: repository.rootURL)
         self.libraries = repository.loadLibraries()
         self.history = repository.loadHistory()
         self.diagnostics = repository.loadDiagnostics()
@@ -212,6 +215,34 @@ final class AppModel {
         if let id = activeLibraryID {
             await activateLibrary(id: id)
         }
+    }
+
+    /// Re-reads everything after a cloud restore (libraries, history, TMDB posters and settings).
+    func reloadAfterCloudSync() async {
+        libraries = repository.loadLibraries()
+        history = repository.loadHistory()
+        diagnostics = repository.loadDiagnostics()
+        tvMetadata.reloadFromDisk()
+        let saved = UserDefaults.standard.string(forKey: Self.activeLibraryKey).flatMap(UUID.init(uuidString:))
+        if let saved, libraries.contains(where: { $0.id == saved }) {
+            activeLibraryID = saved
+        } else {
+            activeLibraryID = libraries.first?.id
+            persistActiveLibrary(activeLibraryID)
+        }
+        if let pinned = UserDefaults.standard.string(forKey: Self.pinnedCloudLibraryKey).flatMap(UUID.init(uuidString:)),
+           libraries.contains(where: { $0.id == pinned && $0.kind == .catPaw }) {
+            pinnedCloudLibraryID = pinned
+        } else {
+            pinnedCloudLibraryID = nil
+        }
+        session = nil
+        activationError = nil
+        isActivating = false
+        if let id = activeLibraryID {
+            await activateLibrary(id: id)
+        }
+        log(.success, stage: "云同步", message: "已从云端拉取并恢复本机数据", detail: "\(libraries.count) 个来源 · \(history.count) 条观看记录")
     }
 
     func refreshActiveLibrary() async {
@@ -1091,6 +1122,9 @@ final class AppModel {
            repository.loadBundle(for: pinned.id) != nil {
             return pinned
         }
+        if let preferred = preferredCloudSource(), repository.loadBundle(for: preferred.id) != nil {
+            return preferred
+        }
         if let current = session?.library, current.kind == .catPaw, repository.loadBundle(for: current.id) != nil {
             return current
         }
@@ -1102,6 +1136,14 @@ final class AppModel {
 
     var cloudRuntimeLibraryName: String? { cloudRuntimeLibrary()?.displayName }
 
+    /// The 9280 CatPaw source is the account/login source the user relies on; use it when it is installed and
+    /// nothing else has been pinned, even if another CatPaw source happens to be the active browse source.
+    private func preferredCloudSource() -> MediaLibrary? {
+        libraries.first { library in
+            library.kind == .catPaw && (library.inputURL ?? "").contains("9280.kstore.vip")
+        }
+    }
+
     /// Only bundles that register `/website/api/credentials` can serve the account API. Several community bundles
     /// show a web config centre without it, so the account page asks a capable source instead of failing with a raw
     /// 404 from whichever source happens to be active.
@@ -1109,6 +1151,9 @@ final class AppModel {
         if let pinned = libraries.first(where: { $0.id == pinnedCloudLibraryID && $0.kind == .catPaw }),
            repository.loadBundle(for: pinned.id) != nil {
             return pinned
+        }
+        if let preferred = preferredCloudSource(), repository.loadBundle(for: preferred.id) != nil {
+            return preferred
         }
         let capable = cloudRuntimeLibraries.filter { library in
             guard let bundle = repository.loadBundle(for: library.id),

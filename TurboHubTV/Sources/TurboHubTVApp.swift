@@ -103,6 +103,8 @@ struct TVRouteDestination: View {
             TVPosterWallView()
         case .cloudAccounts:
             TVCloudAccountsView()
+        case .cloudSync:
+            TVCloudSyncView()
         case .metadata:
             TVMetadataSettingsView()
         case .externalPlayers:

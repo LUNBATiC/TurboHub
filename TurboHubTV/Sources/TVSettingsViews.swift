@@ -41,6 +41,9 @@ struct TVSettingsView: View {
                         settingsTile(icon: "key.horizontal.fill", title: "网盘账号", subtitle: "扫码或 Cookie 登录，所有猫源共用", emphasized: false) {
                             app.path.append(.cloudAccounts)
                         }
+                        settingsTile(icon: "arrow.triangle.2.circlepath.icloud", title: "云同步", subtitle: app.cloudSync.isLoggedIn ? "已登录 \(app.cloudSync.email ?? "")" : "邮箱登录后备份来源、观看记录、海报与网盘凭据", emphasized: true) {
+                            app.path.append(.cloudSync)
+                        }
                         settingsTile(icon: "text.below.photo.fill", title: "影片元数据", subtitle: TMDBService.hasAPIKey ? "TMDB 已配置" : "TMDB 未配置", emphasized: false) {
                             app.path.append(.metadata)
                         }

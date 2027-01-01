@@ -75,6 +75,20 @@ final class TVMetadataHub {
         }
     }
 
+    /// Re-reads TMDB overrides/cache after a cloud restore replaced the files on disk.
+    func reloadFromDisk() {
+        queue.removeAll()
+        queuedKeys.removeAll()
+        cache = TMDBMetadataCache.all(rootURL: rootURL)
+        overrides = TMDBOverrideStore.all(rootURL: rootURL)
+        wallEntries = Self.loadWall(rootURL: rootURL)
+        ratings = Self.loadRatings(rootURL: rootURL)
+        legacyMatches = TMDBMatchStore.all(rootURL: rootURL)
+        revision &+= 1
+        artworkRevision &+= 1
+        overrideRevision &+= 1
+    }
+
     func cached(siteKey: String, itemID: String) -> TMDBCachedMetadata? {
         cache[key(siteKey: siteKey, itemID: itemID)]
     }

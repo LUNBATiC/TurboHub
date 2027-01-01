@@ -56,6 +56,13 @@ struct SettingsView: View {
                         SectionCaption(title: "网盘账号")
                         SettingsCard {
                             SettingsRow(
+                                icon: "arrow.triangle.2.circlepath.icloud",
+                                title: "云同步",
+                                subtitle: "邮箱登录后把来源、观看记录、自定义海报与网盘凭据备份到云端",
+                                trailingText: app.cloudSync.isLoggedIn ? "已登录" : "未登录"
+                            ) { app.path.append(.cloudSync) }
+                            RowDivider()
+                            SettingsRow(
                                 icon: "key.horizontal.fill",
                                 title: "网盘账号中心",
                                 subtitle: "扫码或 Cookie 登录夸克、UC、百度、115 等，自动同步到所有猫源"

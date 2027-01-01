@@ -82,10 +82,18 @@ struct TVHomeView: View {
             if showActionPanel {
                 ZStack(alignment: .topTrailing) {
                     Color.black.opacity(0.40).ignoresSafeArea()
-                    homeActionPanel()
-                        .padding(.trailing, 16)
-                        .padding(.top, 14)
-                        .transition(.scale(scale: 0.94, anchor: .topTrailing).combined(with: .opacity))
+                    TVHomeActionPanel(
+                        close: { showActionPanel = false },
+                        onSite: { showActionPanel = false; showSitePicker = true },
+                        onSearch: { showActionPanel = false; app.path.append(.search) },
+                        onWall: { showActionPanel = false; app.path.append(.posterWall) },
+                        onPairing: { showActionPanel = false; showPairing = true },
+                        onRefresh: { showActionPanel = false; Task { await app.refreshActiveLibrary() } },
+                        onSettings: { showActionPanel = false; app.path.append(.settings) }
+                    )
+                    .padding(.trailing, 16)
+                    .padding(.top, 14)
+                    .transition(.scale(scale: 0.94, anchor: .topTrailing).combined(with: .opacity))
                 }
                 .onExitCommand { showActionPanel = false }
             }
@@ -205,84 +213,6 @@ struct TVHomeView: View {
             .focused($menuButtonFocused)
             .accessibilityLabel("功能菜单")
         }
-    }
-
-    private func homeActionPanel() -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("功能")
-                    .font(.system(size: 30, weight: .bold))
-                    .foregroundStyle(Color.white)
-                Spacer()
-                Button("关闭") { showActionPanel = false }
-                    .buttonStyle(TVGlassButtonStyle())
-            }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                actionTile("切换站点", icon: "square.stack.3d.up.fill") {
-                    showActionPanel = false
-                    showSitePicker = true
-                }
-                actionTile("搜索", icon: "magnifyingglass") {
-                    showActionPanel = false
-                    app.path.append(.search)
-                }
-                actionTile("海报墙", icon: "rectangle.grid.3x2.fill") {
-                    showActionPanel = false
-                    app.path.append(.posterWall)
-                }
-                actionTile("手机配置", icon: "qrcode") {
-                    showActionPanel = false
-                    showPairing = true
-                }
-                actionTile("刷新", icon: "arrow.clockwise") {
-                    showActionPanel = false
-                    Task { await app.refreshActiveLibrary() }
-                }
-                actionTile("设置", icon: "gearshape.fill") {
-                    showActionPanel = false
-                    app.path.append(.settings)
-                }
-            }
-        }
-        .padding(24)
-        .frame(width: 470)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .background(
-            LinearGradient(
-                colors: [Color(hex: 0x3A2650).opacity(0.88), Color(hex: 0x1C1628).opacity(0.90)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            ),
-            in: RoundedRectangle(cornerRadius: 28, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.34), Color.white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2)
-        )
-        .shadow(color: .black.opacity(0.48), radius: 30, x: 0, y: 16)
-    }
-
-    private func actionTile(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 28)
-                Text(title)
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14)
-            .frame(height: 62)
-            .frame(maxWidth: .infinity)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .background(Color(hex: 0x2A2038).opacity(0.52), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .tvFocusLift(radius: 18, scale: 1.04)
     }
 
     private func categoryBar(session: ActiveSession, categories: [MediaCategory]) -> some View {
@@ -554,5 +484,83 @@ struct TVSearchView: View {
         let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty else { return }
         Task { await session?.submitSearch(keyword) }
+    }
+}
+
+
+struct TVHomeActionPanel: View {
+    let close: () -> Void
+    let onSite: () -> Void
+    let onSearch: () -> Void
+    let onWall: () -> Void
+    let onPairing: () -> Void
+    let onRefresh: () -> Void
+    let onSettings: () -> Void
+
+    private enum Action: Hashable { case site, search, wall, pairing, refresh, settings }
+    @FocusState private var focused: Action?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("功能")
+                    .font(.system(size: 30, weight: .bold))
+                    .foregroundStyle(Color.white)
+                Spacer()
+                Button("关闭", action: close)
+                    .buttonStyle(TVGlassButtonStyle())
+            }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                tile("切换站点", icon: "square.stack.3d.up.fill", action: .site, perform: onSite)
+                tile("搜索", icon: "magnifyingglass", action: .search, perform: onSearch)
+                tile("海报墙", icon: "rectangle.grid.3x2.fill", action: .wall, perform: onWall)
+                tile("手机配置", icon: "qrcode", action: .pairing, perform: onPairing)
+                tile("刷新", icon: "arrow.clockwise", action: .refresh, perform: onRefresh)
+                tile("设置", icon: "gearshape.fill", action: .settings, perform: onSettings)
+            }
+        }
+        .padding(24)
+        .frame(width: 470)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .background(
+            LinearGradient(
+                colors: [Color(hex: 0x3A2650).opacity(0.88), Color(hex: 0x1C1628).opacity(0.90)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.34), Color.white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2)
+        )
+        .shadow(color: .black.opacity(0.48), radius: 30, x: 0, y: 16)
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { focused = .site }
+        }
+    }
+
+    private func tile(_ title: String, icon: String, action: Action, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 28)
+                Text(title)
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 62)
+            .frame(maxWidth: .infinity)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(Color(hex: 0x2A2038).opacity(0.52), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .tvFocusLift(radius: 18, scale: 1.04)
+        .focused($focused, equals: action)
     }
 }

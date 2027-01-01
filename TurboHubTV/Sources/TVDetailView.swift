@@ -508,6 +508,8 @@ struct TVDetailView: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(Color(hex: 0x211A2E).opacity(0.56), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(.card)
     }

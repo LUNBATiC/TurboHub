@@ -27,6 +27,7 @@ targets:
       - path: ../TurboHub/App/Theme.swift
       - path: ../TurboHub/App/Components.swift
       - path: ../TurboHub/App/TVMetadataHub.swift
+      - path: ../TurboHub/App/TurboCloudSync.swift
       - path: ../TurboHub/App/TMDBMetadata.swift
       - path: ../TurboHub/ExternalPlayers/ExternalPlayer.swift
       - path: ../TurboHub/ExternalPlayers/RexBridge.swift
