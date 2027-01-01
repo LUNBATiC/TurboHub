@@ -5,7 +5,8 @@ struct TVPosterWallView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var selectedYear = "全部年份"
-    @State private var selectedType = "全部类型"
+    @State private var selectedCategory = "全部分类"
+    @State private var selectedRemarks = "全部备注"
     @State private var columns = 5
     @State private var editingEntry: TVPosterWallEntry?
     @State private var showClearCache = false
@@ -19,20 +20,28 @@ struct TVPosterWallView: View {
         return ["全部年份"] + values.sorted(by: >)
     }
 
-    private var types: [String] {
-        let values = Set(entries.compactMap { $0.item.typeName?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
-        return ["全部类型"] + values.sorted()
+    private var categories: [String] {
+        let values = Set(entries.compactMap { app.tvMetadata.displayCategory(for: $0) })
+        return ["全部分类"] + values.sorted()
+    }
+
+    private var remarksList: [String] {
+        let values = Set(entries.compactMap { app.tvMetadata.displayRemarks(for: $0.item) })
+        return ["全部备注"] + values.sorted()
     }
 
     private var filtered: [TVPosterWallEntry] {
         let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return entries.filter { entry in
             let title = app.tvMetadata.displayTitle(for: entry.item, siteKey: entry.siteKey)
-            let year = app.tvMetadata.displayYear(for: entry.item, siteKey: entry.siteKey)
+            let year = app.tvMetadata.displayYear(for: entry.item, siteKey: entry.siteKey) ?? ""
+            let category = app.tvMetadata.displayCategory(for: entry) ?? ""
+            let remarks = app.tvMetadata.displayRemarks(for: entry.item) ?? ""
             let titleMatches = keyword.isEmpty || title.localizedCaseInsensitiveContains(keyword) || entry.item.title.localizedCaseInsensitiveContains(keyword)
             let yearMatches = selectedYear == "全部年份" || year == selectedYear
-            let typeMatches = selectedType == "全部类型" || entry.item.typeName == selectedType
-            return titleMatches && yearMatches && typeMatches
+            let categoryMatches = selectedCategory == "全部分类" || category == selectedCategory
+            let remarksMatches = selectedRemarks == "全部备注" || remarks == selectedRemarks
+            return titleMatches && yearMatches && categoryMatches && remarksMatches
         }
     }
 
@@ -90,11 +99,14 @@ struct TVPosterWallView: View {
             TVPosterEditorView(entry: entry)
                 .environment(app)
         }
-        .confirmationDialog("清理 TMDB 海报缓存？", isPresented: $showClearCache, titleVisibility: .visible) {
-            Button("清理缓存", role: .destructive) { app.tvMetadata.clearCache() }
+        .confirmationDialog("清除全部缓存？", isPresented: $showClearCache, titleVisibility: .visible) {
+            Button("清除全部缓存", role: .destructive) {
+                app.tvMetadata.clearAllCaches()
+                app.showBanner("已清除全部海报缓存", kind: .info)
+            }
             Button("取消", role: .cancel) { }
         } message: {
-            Text("会删除本机保存的 TMDB 元数据缓存；你的自定义海报与手动匹配会保留。")
+            Text("会删除本机保存的 TMDB 元数据缓存、评分、下载的海报图片和海报墙收录记录；你的自定义海报与手动匹配会保留。")
         }
     }
 
@@ -104,7 +116,7 @@ struct TVPosterWallView: View {
                 Text("海报墙")
                     .font(.system(size: 46, weight: .heavy))
                     .foregroundStyle(Color.thText)
-                Text("TMDB 海报会自动补齐并保存；站点列表与海报墙同步更新。点击海报可编辑匹配和自定义图片。")
+                Text("TMDB 海报会自动补齐并保存；站点列表与海报墙同步更新。按分类、年份和备注筛选，点海报进入详情，点“编辑海报”可自定义图片与匹配。")
                     .font(.system(size: 19))
                     .foregroundStyle(Color.thSecondary)
                     .lineLimit(2)
@@ -120,7 +132,7 @@ struct TVPosterWallView: View {
             .buttonStyle(TVGlassButtonStyle(prominent: true))
             .disabled(!TMDBService.hasAPIKey || app.tvMetadata.isSyncing)
             Menu {
-                Button("清理 TMDB 缓存", systemImage: "trash") { showClearCache = true }
+                Button("清除全部缓存", systemImage: "trash") { showClearCache = true }
                 ForEach([3, 4, 5], id: \.self) { count in
                     Button("\(count) 列显示", systemImage: columns == count ? "checkmark" : "rectangle.grid.\(count)x2") {
                         columns = count
@@ -139,19 +151,24 @@ struct TVPosterWallView: View {
                 .padding(.horizontal, 18)
                 .frame(height: 52)
                 .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .frame(maxWidth: 500)
+                .frame(maxWidth: 420)
+            Menu {
+                ForEach(categories, id: \.self) { category in Button(category) { selectedCategory = category } }
+            } label: { Label(selectedCategory, systemImage: "square.grid.2x2") }
+                .buttonStyle(TVGlassButtonStyle())
             Menu {
                 ForEach(years, id: \.self) { year in Button(year) { selectedYear = year } }
             } label: { Label(selectedYear, systemImage: "calendar") }
                 .buttonStyle(TVGlassButtonStyle())
             Menu {
-                ForEach(types, id: \.self) { type in Button(type) { selectedType = type } }
-            } label: { Label(selectedType, systemImage: "square.grid.2x2") }
+                ForEach(remarksList, id: \.self) { remark in Button(remark) { selectedRemarks = remark } }
+            } label: { Label(selectedRemarks, systemImage: "tag") }
                 .buttonStyle(TVGlassButtonStyle())
             Spacer()
             Text("\(filtered.count) / \(entries.count) 部 · \(app.tvMetadata.cachedCount) 部已匹配 · \(app.tvMetadata.overriddenCount) 部自定义")
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Color.thSecondary)
+                .lineLimit(1)
         }
     }
 

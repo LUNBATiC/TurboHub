@@ -50,6 +50,13 @@ struct SettingsView: View {
                                 subtitle: "中文片名、标题 Logo、背景图与演职员；填写密钥后详情页可手动匹配",
                                 trailingText: TMDBService.hasAPIKey ? "已配置" : "未配置"
                             ) { app.path.append(.metadata) }
+                            RowDivider()
+                            SettingsRow(
+                                icon: "rectangle.grid.3x2.fill",
+                                title: "海报墙",
+                                subtitle: "独立浏览已收录影片，按分类、年份与备注筛选；支持 3/4/5 列密度",
+                                trailingText: "\(app.tvMetadata.wallCount) 部"
+                            ) { app.path.append(.posterWall) }
                         }
                     }
 

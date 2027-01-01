@@ -137,7 +137,7 @@ struct DetailView: View {
         ZStack(alignment: .bottom) {
             Color(hex: 0x0F1320)
             GeometryReader { geometry in
-                PosterImage(rawURL: tmdbDetails?.backdropURL ?? currentItem.poster)
+                PosterImage(rawURL: resolvedBackdropURL)
                     .frame(width: geometry.size.width, height: height + 26)
                     .clipped()
             }
@@ -176,16 +176,16 @@ struct DetailView: View {
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 11) {
-            if let logoURL = tmdbDetails?.logoURL {
+            if let logoURL = resolvedLogoURL {
                 TMDBImageView(urlString: logoURL, contentMode: .fit)
                     .frame(maxWidth: 250, maxHeight: 74, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(currentItem.title)
+                Text(resolvedDisplayTitle)
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(Color.thText)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text(currentItem.title)
+                Text(resolvedDisplayTitle)
                     .font(.system(size: 29, weight: .bold))
                     .foregroundStyle(Color.thText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -265,6 +265,8 @@ struct DetailView: View {
                     Text("正在读取 TMDB 资料…")
                 } else if let tmdbDetails {
                     Text("TMDB：\(tmdbDetails.title)（\(tmdbDetails.mediaType == "tv" ? "剧集" : "电影")）")
+                } else if let cached = app.tvMetadata.cached(siteKey: route.siteKey, itemID: currentItem.id) {
+                    Text("TMDB：\(cached.title)（\(cached.mediaType == "tv" ? "剧集" : "电影")）")
                 } else if !TMDBService.hasAPIKey {
                     Text("TMDB 未配置")
                 } else {
@@ -278,7 +280,7 @@ struct DetailView: View {
             Button {
                 showTMDBPicker = true
             } label: {
-                Text(tmdbDetails == nil ? "匹配 TMDB" : "更换匹配")
+                Text(hasTMDBMatch ? "更换匹配" : "匹配 TMDB")
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundStyle(Color.thAccent)
                     .padding(.horizontal, 11)
@@ -292,18 +294,41 @@ struct DetailView: View {
         .glassCard(radius: 16, tint: Color(hex: 0x181621), tintOpacity: 0.66)
     }
 
+    private var hasTMDBMatch: Bool {
+        tmdbDetails != nil || app.tvMetadata.cached(siteKey: route.siteKey, itemID: currentItem.id) != nil
+    }
+
+    private var resolvedDisplayTitle: String {
+        app.tvMetadata.displayTitle(for: currentItem, siteKey: route.siteKey)
+    }
+
+    private var resolvedLogoURL: String? {
+        app.tvMetadata.displayLogoURL(for: currentItem, siteKey: route.siteKey) ?? tmdbDetails?.logoURL
+    }
+
+    private var resolvedBackdropURL: String? {
+        app.tvMetadata.backdropURL(for: currentItem, siteKey: route.siteKey) ?? tmdbDetails?.backdropURL
+    }
+
     private var ratingLine: String? {
-        guard let rating = tmdbDetails?.rating, rating > 0 else { return nil }
+        let rating = app.tvMetadata.displayRating(for: currentItem, siteKey: route.siteKey) ?? tmdbDetails?.rating
+        guard let rating, rating > 0 else { return nil }
         return String(format: "TMDB %.1f", rating)
     }
 
     private var metaBadges: [String] {
         var values: [String] = []
-        if let d = tmdbDetails {
-            if let year = d.year { values.append(year) }
-            values.append(contentsOf: d.genres.prefix(3))
+        if let year = app.tvMetadata.displayYear(for: currentItem, siteKey: route.siteKey) ?? tmdbDetails?.year, !year.isEmpty {
+            values.append(year)
+        }
+        let genres: [String]
+        if let tmdbGenres = tmdbDetails?.genres, !tmdbGenres.isEmpty {
+            genres = tmdbGenres
         } else {
-            if let year = currentItem.year, !year.isEmpty { values.append(year) }
+            genres = app.tvMetadata.displayGenres(for: currentItem, siteKey: route.siteKey)
+        }
+        values.append(contentsOf: genres.prefix(3))
+        if values.isEmpty {
             if let area = currentItem.area, !area.isEmpty { values.append(area) }
             if let type = currentItem.typeName, !type.isEmpty { values.append(type) }
             if let remarks = currentItem.remarks, !remarks.isEmpty { values.append(remarks) }
@@ -673,7 +698,7 @@ struct DetailView: View {
                 item: currentItem,
                 orderIndex: orderIndex,
                 tmdbEpisode: tmdbEpisode,
-                backdropURL: tmdbDetails?.backdropURL
+                backdropURL: resolvedBackdropURL
             )
         } label: {
             VStack(alignment: .leading, spacing: 8) {
@@ -820,6 +845,10 @@ struct DetailView: View {
     }
 
     private var synopsisText: String? {
+        if let overview = app.tvMetadata.displayOverview(for: currentItem, siteKey: route.siteKey) {
+            let trimmed = overview.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
         if let overview = tmdbDetails?.overview {
             let trimmed = overview.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty { return trimmed }
@@ -930,7 +959,7 @@ struct DetailView: View {
     private func loadTMDBMetadata(for item: MediaItem, forcedSelection: TMDBSelection? = nil, explicitChoice: Bool = false, forceAuto: Bool = false) async {
         guard TMDBService.hasAPIKey else {
             tmdbDetails = nil
-            tmdbSelection = nil
+            tmdbSelection = app.tvMetadata.selection(siteKey: route.siteKey, itemID: item.id)
             return
         }
         tmdbLoading = true
@@ -938,11 +967,13 @@ struct DetailView: View {
         let videoCount = detail?.lines.map { videoEpisodes(for: $0).count }.max() ?? 1
         let preferTV = videoCount > 1 || (item.typeName?.contains("剧") ?? false) || item.title.contains("季") || (item.title.contains("集"))
         var selected: TMDBSelection?
-        if let forcedSelection {
-            selected = forcedSelection
-        } else if forceAuto {
+        if forceAuto {
+            app.tvMetadata.clearSelection(siteKey: route.siteKey, itemID: item.id, refresh: false)
+            TMDBMatchStore.clear(rootURL: app.repository.rootURL, siteKey: route.siteKey, itemID: item.id)
             selected = await TMDBService.autoMatch(title: item.title, year: item.year, preferTV: preferTV)
-        } else if let saved = TMDBMatchStore.selection(rootURL: app.repository.rootURL, siteKey: route.siteKey, itemID: item.id) {
+        } else if let forcedSelection {
+            selected = forcedSelection
+        } else if let saved = app.tvMetadata.selection(siteKey: route.siteKey, itemID: item.id) {
             selected = saved
         } else {
             selected = await TMDBService.autoMatch(title: item.title, year: item.year, preferTV: preferTV)
@@ -962,11 +993,19 @@ struct DetailView: View {
         tmdbSelection = selected
         let season = TMDBService.seasonHint(from: item.title) ?? 1
         let details = await TMDBService.fetchDetails(selection: selected, season: season)
+        var resolvedDetails = details
         if let details, details.mediaType == "tv", details.episodes.isEmpty,
            let firstSeason = details.seasons.first(where: { $0.seasonNumber > 0 })?.seasonNumber, firstSeason != season {
-            tmdbDetails = await TMDBService.fetchDetails(selection: selected, season: firstSeason)
-        } else {
-            tmdbDetails = details
+            resolvedDetails = await TMDBService.fetchDetails(selection: selected, season: firstSeason)
+        }
+        tmdbDetails = resolvedDetails
+        if let resolvedDetails {
+            app.tvMetadata.importDetails(
+                resolvedDetails,
+                item: item,
+                siteKey: route.siteKey,
+                manualSelection: explicitChoice && forcedSelection != nil
+            )
         }
     }
 
@@ -996,6 +1035,12 @@ struct DetailView: View {
             detail = result
             if selectedLineIndex >= result.lines.count { selectedLineIndex = 0 }
             isLoading = false
+            app.tvMetadata.register(
+                item: result.item,
+                siteKey: route.siteKey,
+                siteName: site.name,
+                category: result.item.typeName
+            )
             Task { await loadTMDBMetadata(for: result.item) }
             if result.lines.isEmpty {
                 app.log(.warning, stage: "详情", message: "详情已读取，但没有可播放线路", detail: "\(result.item.title) · \(site.name) · \(elapsed) ms · 可在源设置中心确认网盘登录")

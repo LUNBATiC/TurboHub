@@ -535,8 +535,9 @@ enum TMDBService {
         let date = json["release_date"]?.text ?? json["first_air_date"]?.text ?? ""
         let images = json["images"]?.object
         let logos = images?["logos"]?.array ?? []
-        let zhLogos = logos.filter { ($0["iso_639_1"]?.text ?? "") == "zh" || ($0["iso_639_1"]?.text ?? "") == "en" }
-        let logoPath = (zhLogos.first ?? logos.first)?["file_path"]?.text
+        let logoPath = (logos.first { ($0["iso_639_1"]?.text ?? "") == "zh" }
+            ?? logos.first { ($0["iso_639_1"]?.text ?? "") == "en" }
+            ?? logos.first)?["file_path"]?.text
         let backdropPath = json["backdrop_path"]?.text ?? images?["backdrops"]?.array?.first?["file_path"]?.text
         let posterPath = json["poster_path"]?.text
         let genres = (json["genres"]?.array ?? []).compactMap { $0["name"]?.text }
@@ -660,8 +661,9 @@ enum TMDBService {
         let date = json["release_date"]?.text ?? json["first_air_date"]?.text ?? ""
         let images = json["images"]?.object
         let logos = images?["logos"]?.array ?? []
-        let zhLogos = logos.filter { ($0["iso_639_1"]?.text ?? "") == "zh" || ($0["iso_639_1"]?.text ?? "") == "en" }
-        let logoPath = (zhLogos.first ?? logos.first)?["file_path"]?.text
+        let logoPath = (logos.first { ($0["iso_639_1"]?.text ?? "") == "zh" }
+            ?? logos.first { ($0["iso_639_1"]?.text ?? "") == "en" }
+            ?? logos.first)?["file_path"]?.text
         let backdropPath = json["backdrop_path"]?.text ?? images?["backdrops"]?.array?.first?["file_path"]?.text
         return TMDBCachedMetadata(
             selection: selection,

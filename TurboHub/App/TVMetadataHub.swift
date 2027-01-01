@@ -9,6 +9,7 @@ struct TVPosterWallEntry: Codable, Hashable, Identifiable {
     var siteName: String?
     var item: MediaItem
     var lastSeenAt: Date
+    var category: String? = nil
 
     var id: String { key }
 }
@@ -46,6 +47,7 @@ final class TVMetadataHub {
     @ObservationIgnored private var wallPersistTask: Task<Void, Never>?
     @ObservationIgnored private var ratingsPersistTask: Task<Void, Never>?
     @ObservationIgnored private let maxConcurrent = 3
+    @ObservationIgnored private var cacheGeneration = 0
 
     private struct EnrichJob {
         let key: String
@@ -79,6 +81,7 @@ final class TVMetadataHub {
     func reloadFromDisk() {
         queue.removeAll()
         queuedKeys.removeAll()
+        cacheGeneration &+= 1
         cache = TMDBMetadataCache.all(rootURL: rootURL)
         overrides = TMDBOverrideStore.all(rootURL: rootURL)
         wallEntries = Self.loadWall(rootURL: rootURL)
@@ -160,6 +163,14 @@ final class TVMetadataHub {
         cache[key(siteKey: siteKey, itemID: item.id)]?.logoURL
     }
 
+    func displayCategory(for entry: TVPosterWallEntry) -> String? {
+        nonEmpty(entry.category) ?? nonEmpty(entry.item.typeName) ?? nonEmpty(entry.siteName)
+    }
+
+    func displayRemarks(for item: MediaItem) -> String? {
+        nonEmpty(item.remarks)
+    }
+
     func artworkCandidates(siteKey: String, itemID: String) -> (posters: [String], backdrops: [String]) {
         guard let cached = cache[key(siteKey: siteKey, itemID: itemID)] else { return ([], []) }
         return (cached.posterCandidates, cached.backdropCandidates)
@@ -201,10 +212,11 @@ final class TVMetadataHub {
     // MARK: - Tracking items
 
     /// Remembers every item the user sees and starts resolving its TMDB poster in the background.
-    func register(items: [MediaItem], siteKey: String, siteName: String?) {
+    func register(items: [MediaItem], siteKey: String, siteName: String?, category: String? = nil) {
         guard !items.isEmpty else { return }
         var changed = false
         let now = Date()
+        let normalizedCategory = nonEmpty(category)
         for item in items where !item.isConfigCenterEntry {
             let k = key(siteKey: siteKey, itemID: item.id)
             if var entry = wallEntries[k] {
@@ -215,11 +227,22 @@ final class TVMetadataHub {
                     entry.siteName = siteName
                     dirty = true
                 }
+                if let normalizedCategory, entry.category != normalizedCategory {
+                    entry.category = normalizedCategory
+                    dirty = true
+                }
                 entry.lastSeenAt = now
                 wallEntries[k] = entry
                 if dirty { changed = true }
             } else {
-                wallEntries[k] = TVPosterWallEntry(key: k, siteKey: siteKey, siteName: siteName, item: item, lastSeenAt: now)
+                wallEntries[k] = TVPosterWallEntry(
+                    key: k,
+                    siteKey: siteKey,
+                    siteName: siteName,
+                    item: item,
+                    lastSeenAt: now,
+                    category: normalizedCategory
+                )
                 changed = true
             }
         }
@@ -235,8 +258,8 @@ final class TVMetadataHub {
         enrich(items: items, siteKey: siteKey, force: false)
     }
 
-    func register(item: MediaItem, siteKey: String, siteName: String?) {
-        register(items: [item], siteKey: siteKey, siteName: siteName)
+    func register(item: MediaItem, siteKey: String, siteName: String?, category: String? = nil) {
+        register(items: [item], siteKey: siteKey, siteName: siteName, category: category)
     }
 
     // MARK: - Background metadata
@@ -263,10 +286,39 @@ final class TVMetadataHub {
     }
 
     func clearCache() {
+        cachePersistTask?.cancel()
+        cacheGeneration &+= 1
         cache.removeAll()
         TMDBMetadataCache.clearAll(rootURL: rootURL)
         revision &+= 1
         artworkRevision &+= 1
+    }
+
+    /// Clears every cache this hub owns: TMDB metadata cache, ratings, the poster wall collection and
+    /// downloaded poster images. Custom posters, custom titles and manual matches are user data and stay.
+    func clearAllCaches() {
+        queue.removeAll()
+        queuedKeys.removeAll()
+        cachePersistTask?.cancel()
+        wallPersistTask?.cancel()
+        ratingsPersistTask?.cancel()
+        cacheGeneration &+= 1
+        cache.removeAll()
+        wallEntries.removeAll()
+        ratings.removeAll()
+        TMDBMetadataCache.clearAll(rootURL: rootURL)
+        Self.remove(Self.wallFileURL(rootURL: rootURL))
+        Self.remove(Self.ratingsFileURL(rootURL: rootURL))
+        URLCache.shared.removeAllCachedResponses()
+        lastSyncError = nil
+        syncDone = 0
+        syncTotal = 0
+        revision &+= 1
+        artworkRevision &+= 1
+    }
+
+    private static func remove(_ url: URL) {
+        try? FileManager.default.removeItem(at: url)
     }
 
     func clearOverrides() {
@@ -334,6 +386,7 @@ final class TVMetadataHub {
             ?? legacyMatches[job.key]
             ?? cache[job.key]?.selection
         let preferTV = isLikelySeries(item: job.item)
+        let generation = cacheGeneration
         guard let metadata = await TMDBService.resolveSummaryMetadata(
             title: job.item.title,
             year: job.item.year,
@@ -342,6 +395,7 @@ final class TVMetadataHub {
         ) else {
             return
         }
+        guard generation == cacheGeneration else { return }
         cache[job.key] = metadata
         scheduleCachePersist()
         lastSyncError = nil
@@ -410,7 +464,7 @@ final class TVMetadataHub {
         revision &+= 1
     }
 
-    func clearSelection(siteKey: String, itemID: String) {
+    func clearSelection(siteKey: String, itemID: String, refresh: Bool = true) {
         let k = key(siteKey: siteKey, itemID: itemID)
         legacyMatches.removeValue(forKey: k)
         TMDBMatchStore.clear(rootURL: rootURL, siteKey: siteKey, itemID: itemID)
@@ -429,7 +483,7 @@ final class TVMetadataHub {
         artworkRevision &+= 1
         overrideRevision &+= 1
         revision &+= 1
-        if let item = wallEntries[k]?.item {
+        if refresh, let item = wallEntries[k]?.item {
             refresh(item: item, siteKey: siteKey)
         }
     }

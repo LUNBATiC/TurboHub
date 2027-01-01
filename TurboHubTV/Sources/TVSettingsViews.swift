@@ -47,6 +47,9 @@ struct TVSettingsView: View {
                         settingsTile(icon: "text.below.photo.fill", title: "影片元数据", subtitle: TMDBService.hasAPIKey ? "TMDB 已配置" : "TMDB 未配置", emphasized: false) {
                             app.path.append(.metadata)
                         }
+                        settingsTile(icon: "rectangle.grid.3x2.fill", title: "海报墙", subtitle: "\(app.tvMetadata.wallCount) 部已收录 · 自定义与 TMDB 海报", emphasized: false) {
+                            app.path.append(.posterWall)
+                        }
                         settingsTile(icon: "play.tv.fill", title: "外部播放器", subtitle: "Infuse / SenPlayer / Rex", emphasized: false) {
                             app.path.append(.externalPlayers)
                         }
@@ -535,6 +538,24 @@ struct TVMetadataSettingsView: View {
                             }
                             .buttonStyle(TVGlassButtonStyle())
                         }
+                        HStack(spacing: 14) {
+                            Button {
+                                app.path.append(.posterWall)
+                            } label: {
+                                Label("打开海报墙", systemImage: "rectangle.grid.3x2.fill")
+                            }
+                            .buttonStyle(TVGlassButtonStyle(prominent: true))
+                            Button {
+                                app.tvMetadata.clearAllCaches()
+                                app.showBanner("已清除全部 TMDB 与海报墙缓存", kind: .info)
+                            } label: {
+                                Label("清除全部缓存", systemImage: "trash")
+                            }
+                            .buttonStyle(TVGlassButtonStyle())
+                        }
+                        Text("已缓存 \(app.tvMetadata.cachedCount) 部 TMDB 资料 · 海报墙收录 \(app.tvMetadata.wallCount) 部 · 自定义 \(app.tvMetadata.overriddenCount) 部")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(Color.thSecondary)
                     }
                     .padding(26)
                     .frame(maxWidth: .infinity, alignment: .leading)

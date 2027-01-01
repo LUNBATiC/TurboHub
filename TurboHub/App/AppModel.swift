@@ -11,9 +11,7 @@ struct MediaRoute: Hashable {
 
 enum AppRoute: Hashable {
     case search
-    #if os(tvOS)
     case posterWall
-    #endif
     case settings
     case libraries
     case externalPlayers

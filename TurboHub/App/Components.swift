@@ -69,12 +69,14 @@ struct PosterImage: View {
 struct PosterCard: View {
     let item: MediaItem
     var large: Bool = false
+    var siteKey: String? = nil
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             Color.clear
                 .aspectRatio(large ? 0.70 : 0.67, contentMode: .fit)
-                .overlay(PosterImage(rawURL: item.poster))
+                .overlay(PosterImage(rawURL: resolvedPoster))
                 .clipped()
 
             LinearGradient(
@@ -85,8 +87,20 @@ struct PosterCard: View {
             .frame(maxHeight: .infinity, alignment: .bottom)
             .allowsHitTesting(false)
 
+            if let rating = resolvedRating {
+                Text(String(format: "★ %.1f", rating))
+                    .font(.system(size: large ? 12 : 10, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7)
+                    .frame(height: large ? 25 : 21)
+                    .background(Color.black.opacity(0.62), in: Capsule(style: .continuous))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.horizontal, large ? 11 : 8)
+                    .padding(.top, large ? 10 : 8)
+            }
+
             VStack(alignment: .leading, spacing: large ? 5 : 3) {
-                Text(item.title)
+                Text(resolvedTitle)
                     .font(.system(size: large ? 17 : 13.5, weight: .bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -115,15 +129,44 @@ struct PosterCard: View {
 
     @Environment(\.isFocused) private var isFocused: Bool
 
+    private var hasHubKey: Bool {
+        guard let siteKey else { return false }
+        return !siteKey.isEmpty
+    }
+
+    private var resolvedPoster: String? {
+        guard let siteKey, !siteKey.isEmpty else { return item.poster }
+        return app.tvMetadata.posterURL(for: item, siteKey: siteKey)
+    }
+
+    private var resolvedTitle: String {
+        guard let siteKey, !siteKey.isEmpty else { return item.title }
+        return app.tvMetadata.displayTitle(for: item, siteKey: siteKey)
+    }
+
+    private var resolvedRating: Double? {
+        guard let siteKey, !siteKey.isEmpty,
+              let rating = app.tvMetadata.displayRating(for: item, siteKey: siteKey), rating > 0 else { return nil }
+        return rating
+    }
+
     private var posterSubtitle: String? {
+        let yearValue: String?
+        if hasHubKey, let siteKey, let cached = app.tvMetadata.displayYear(for: item, siteKey: siteKey), !cached.isEmpty {
+            yearValue = cached
+        } else if let year = item.year, !year.isEmpty {
+            yearValue = year
+        } else {
+            yearValue = nil
+        }
         if let remarks = item.remarks?.trimmingCharacters(in: .whitespacesAndNewlines), !remarks.isEmpty {
             if remarks.contains("评分") { return remarks }
-            if let year = item.year, !year.isEmpty, !remarks.contains(year) {
+            if let year = yearValue, !year.isEmpty, !remarks.contains(year) {
                 return "\(remarks) · \(year)"
             }
             return remarks
         }
-        if let year = item.year, !year.isEmpty { return year }
+        if let year = yearValue, !year.isEmpty { return year }
         return item.typeName
     }
 }

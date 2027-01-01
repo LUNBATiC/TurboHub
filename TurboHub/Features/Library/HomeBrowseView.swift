@@ -26,6 +26,7 @@ struct HomeBrowseView: View {
                     onSources: { withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) { showSourcePicker = true } },
                     onSearch: { app.path.append(.search) },
                     onLibrary: { app.path.append(.history) },
+                    onWall: { app.path.append(.posterWall) },
                     onSettings: { app.path.append(.settings) }
                 )
                 .padding(.leading, 18)
@@ -172,17 +173,20 @@ private struct FloatingQuickBar: View {
     let onSources: () -> Void
     let onSearch: () -> Void
     let onLibrary: () -> Void
+    let onWall: () -> Void
     let onSettings: () -> Void
 
     var body: some View {
-        HStack(spacing: 11) {
-            GlassCircleButton(systemName: "folder.fill", size: 46, action: onSources)
+        HStack(spacing: 9) {
+            GlassCircleButton(systemName: "folder.fill", size: 44, action: onSources)
                 .accessibilityLabel("切换来源")
-            GlassCircleButton(systemName: "magnifyingglass", size: 46, action: onSearch)
+            GlassCircleButton(systemName: "magnifyingglass", size: 44, action: onSearch)
                 .accessibilityLabel("搜索")
-            GlassCircleButton(systemName: "bookmark.fill", size: 46, action: onLibrary)
+            GlassCircleButton(systemName: "bookmark.fill", size: 44, action: onLibrary)
                 .accessibilityLabel("我的收藏与追剧")
-            GlassCircleButton(systemName: "gearshape.fill", size: 46, action: onSettings)
+            GlassCircleButton(systemName: "rectangle.grid.3x2.fill", size: 44, action: onWall)
+                .accessibilityLabel("海报墙")
+            GlassCircleButton(systemName: "gearshape.fill", size: 44, action: onSettings)
                 .accessibilityLabel("设置")
         }
     }
@@ -372,6 +376,10 @@ private struct BrowseContentView: View {
     @Binding var showSourcePicker: Bool
     @Environment(AppModel.self) private var app
     @State private var heroIndex = 0
+    @State private var registeredSiteKey = ""
+    @State private var registeredCategoryID = ""
+    @State private var registeredFirstItemID = ""
+    @State private var registeredItemCount = 0
 
     private let twoColumns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
     private let threeColumns = [
@@ -414,6 +422,32 @@ private struct BrowseContentView: View {
         }
         .onChange(of: session.selectedCategoryID) { _, _ in heroIndex = 0 }
         .onChange(of: session.items.first?.id) { _, _ in heroIndex = 0 }
+        .task(id: "\(session.selectedSiteID ?? "")|\(session.selectedCategoryID ?? "home")|\(session.items.count)|\(session.items.first?.id ?? "")|\(session.items.last?.id ?? "")") {
+            registerVisibleItems()
+        }
+    }
+
+    private func registerVisibleItems() {
+        let siteKey = session.selectedSite?.key ?? ""
+        guard !siteKey.isEmpty else { return }
+        let categoryID = session.selectedCategoryID ?? "home"
+        let firstID = session.items.first?.id ?? ""
+        if registeredSiteKey != siteKey || registeredCategoryID != categoryID || registeredFirstItemID != firstID || session.items.count < registeredItemCount {
+            registeredSiteKey = siteKey
+            registeredCategoryID = categoryID
+            registeredFirstItemID = firstID
+            registeredItemCount = 0
+        }
+        let siteName = session.selectedSiteName
+        let category = session.sectionTitle
+        if session.items.count > registeredItemCount {
+            let fresh = Array(session.items[registeredItemCount...])
+            registeredItemCount = session.items.count
+            app.tvMetadata.register(items: fresh, siteKey: siteKey, siteName: siteName, category: category)
+        }
+        if let homeItems = session.home?.items, !homeItems.isEmpty {
+            app.tvMetadata.register(items: homeItems, siteKey: siteKey, siteName: siteName, category: "推荐")
+        }
     }
 
     // MARK: Immersive hero
@@ -422,11 +456,17 @@ private struct BrowseContentView: View {
         let siteKey = session.selectedSite?.key ?? ""
         let candidates = heroCandidates
         let gradient = Self.categoryGradients[(heroIndex % Self.categoryGradients.count + Self.categoryGradients.count) % Self.categoryGradients.count]
+        let poster = app.tvMetadata.posterURL(for: item, siteKey: siteKey)
+        let backdrop = app.tvMetadata.backdropURL(for: item, siteKey: siteKey) ?? poster
+        let title = app.tvMetadata.displayTitle(for: item, siteKey: siteKey)
+        let rating = app.tvMetadata.displayRating(for: item, siteKey: siteKey)
+        let year = app.tvMetadata.displayYear(for: item, siteKey: siteKey) ?? item.year
+        let overview = app.tvMetadata.displayOverview(for: item, siteKey: siteKey)
         return ZStack(alignment: .bottomLeading) {
             GeometryReader { geometry in
                 Group {
-                    if let poster = item.poster, ImageURL.resolve(poster, origin: session.posterOrigin) != nil {
-                        PosterImage(rawURL: poster)
+                    if let backdrop, ImageURL.resolve(backdrop, origin: session.posterOrigin) != nil {
+                        PosterImage(rawURL: backdrop)
                             .frame(width: geometry.size.width, height: geometry.size.height)
                             .clipped()
                             .blur(radius: 24)
@@ -447,7 +487,7 @@ private struct BrowseContentView: View {
                     ZStack {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .fill(Color.white.opacity(0.08))
-                        PosterImage(rawURL: item.poster)
+                        PosterImage(rawURL: poster)
                     }
                     .frame(width: 126, height: 184)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -455,7 +495,7 @@ private struct BrowseContentView: View {
                     .shadow(color: .black.opacity(0.45), radius: 16, x: 0, y: 8)
 
                     VStack(alignment: .leading, spacing: 7) {
-                        Text(item.title)
+                        Text(title)
                             .font(.system(size: 24, weight: .heavy))
                             .foregroundStyle(.white)
                             .lineLimit(2)
@@ -463,16 +503,16 @@ private struct BrowseContentView: View {
                             if let remarks = item.remarks?.trimmingCharacters(in: .whitespacesAndNewlines), !remarks.isEmpty {
                                 InfoBadge(text: remarks, color: .thAccent)
                             }
-                            if let rating = app.tvMetadata.displayRating(for: item, siteKey: siteKey), rating > 0 {
+                            if let rating, rating > 0 {
                                 InfoBadge(text: String(format: "TMDB %.1f", rating), color: .thGreen)
                             }
-                            if let year = item.year, !year.isEmpty {
+                            if let year, !year.isEmpty {
                                 InfoBadge(text: year, color: .thSecondary)
                             } else if let type = item.typeName, !type.isEmpty {
                                 InfoBadge(text: type, color: .thSecondary)
                             }
                         }
-                        if let overview = heroOverview(item, siteKey: siteKey) {
+                        if let overview, !overview.isEmpty {
                             Text(overview)
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(.white.opacity(0.82))
@@ -518,16 +558,6 @@ private struct BrowseContentView: View {
         }
         .frame(height: 320)
         .clipped()
-    }
-
-    private func heroOverview(_ item: MediaItem, siteKey: String) -> String? {
-        if let content = item.content?.trimmingCharacters(in: .whitespacesAndNewlines), !content.isEmpty {
-            return content
-        }
-        if let cached = app.tvMetadata.displayOverview(for: item, siteKey: siteKey), !cached.isEmpty {
-            return cached
-        }
-        return nil
     }
 
     private var categoryPills: some View {
@@ -602,7 +632,7 @@ private struct BrowseContentView: View {
                             Button {
                                 if let url = session.websiteURL { app.path.append(.webCenter(url)) }
                             } label: {
-                                PosterCard(item: item, large: false)
+                                PosterCard(item: item, large: false, siteKey: siteKey)
                                     .frame(width: 118)
                             }
                             .buttonStyle(.plain)
@@ -610,7 +640,7 @@ private struct BrowseContentView: View {
                             Button {
                                 app.path.append(.detail(MediaRoute(siteKey: siteKey, item: item)))
                             } label: {
-                                PosterCard(item: item, large: false)
+                                PosterCard(item: item, large: false, siteKey: siteKey)
                                     .frame(width: 118)
                             }
                             .buttonStyle(.plain)
@@ -641,7 +671,8 @@ private struct BrowseContentView: View {
                                     poster: entry.posterURL,
                                     remarks: entry.completed == true ? "已看完" : entry.episodeName
                                 ),
-                                large: false
+                                large: false,
+                                siteKey: entry.siteKey
                             )
                             .frame(width: 118)
                         }
@@ -947,12 +978,12 @@ private struct BrowseContentView: View {
                     app.showBanner("这是源配置中心入口，但当前没有可用的本机 /website 地址", kind: .info)
                 }
             } label: {
-                PosterCard(item: item, large: large)
+                PosterCard(item: item, large: large, siteKey: siteKey)
             }
             .buttonStyle(.plain)
         } else {
             NavigationLink(value: AppRoute.detail(MediaRoute(siteKey: siteKey, item: item))) {
-                PosterCard(item: item, large: large)
+                PosterCard(item: item, large: large, siteKey: siteKey)
             }
             .buttonStyle(.plain)
         }

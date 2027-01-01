@@ -6,6 +6,7 @@ struct TVHomeView: View {
     @State private var showSitePicker = false
     @State private var showPairing = false
     @State private var registeredSiteKey = ""
+    @State private var registeredCategoryID = ""
     @State private var registeredItemCount = 0
     @State private var showActionPanel = false
     @FocusState private var menuButtonFocused: Bool
@@ -18,20 +19,23 @@ struct TVHomeView: View {
             if let session = app.session, app.activationError == nil {
                 browseContent(session: session)
                     .environment(\.posterOrigin, session.posterOrigin)
-                    .task(id: "\(session.selectedSiteID ?? "")|\(session.items.count)|\(session.items.last?.id ?? "")") {
+                    .task(id: "\(session.selectedSiteID ?? "")|\(session.selectedCategoryID ?? "home")|\(session.items.count)|\(session.items.last?.id ?? "")") {
                         let siteKey = session.selectedSite?.key ?? ""
                         let siteName = session.selectedSiteName
-                        if registeredSiteKey != siteKey || session.items.count < registeredItemCount {
+                        let category = session.sectionTitle
+                        let categoryID = session.selectedCategoryID ?? "home"
+                        if registeredSiteKey != siteKey || registeredCategoryID != categoryID || session.items.count < registeredItemCount {
                             registeredSiteKey = siteKey
+                            registeredCategoryID = categoryID
                             registeredItemCount = 0
                         }
                         if session.items.count > registeredItemCount {
                             let fresh = Array(session.items[registeredItemCount...])
                             registeredItemCount = session.items.count
-                            app.tvMetadata.register(items: fresh, siteKey: siteKey, siteName: siteName)
+                            app.tvMetadata.register(items: fresh, siteKey: siteKey, siteName: siteName, category: category)
                         }
                         if let homeItems = session.home?.items, !homeItems.isEmpty {
-                            app.tvMetadata.register(items: homeItems, siteKey: siteKey, siteName: siteName)
+                            app.tvMetadata.register(items: homeItems, siteKey: siteKey, siteName: siteName, category: "推荐")
                         }
                     }
             } else if let failure = app.activationError {
@@ -655,7 +659,7 @@ struct TVSearchView: View {
                         }
                         .environment(\.posterOrigin, session.posterOrigin)
                         .task(id: "\(session.selectedSiteID ?? "")|\(session.searchItems.count)|\(session.searchItems.last?.id ?? "")") {
-                            app.tvMetadata.register(items: session.searchItems, siteKey: session.selectedSite?.key ?? "", siteName: session.selectedSiteName)
+                            app.tvMetadata.register(items: session.searchItems, siteKey: session.selectedSite?.key ?? "", siteName: session.selectedSiteName, category: "搜索")
                         }
                     }
                 } else {

@@ -146,6 +146,18 @@ struct MetadataSettingsView: View {
             .buttonStyle(.plain)
             .disabled(isTesting || !isConfigured)
             .opacity(isConfigured ? 1 : 0.55)
+            RowDivider()
+            SettingsRow(
+                icon: "trash",
+                title: "清除全部缓存",
+                subtitle: "删除 TMDB 元数据缓存、评分、海报图片缓存与海报墙收录记录；自定义海报与手动匹配会保留",
+                iconColor: .thRed,
+                trailingText: "\(app.tvMetadata.cachedCount) 匹配 · \(app.tvMetadata.wallCount) 收录",
+                showChevron: false
+            ) {
+                app.tvMetadata.clearAllCaches()
+                app.showBanner("已清除全部 TMDB 与海报墙缓存", kind: .info)
+            }
         }
         .glassCard(radius: 22)
     }

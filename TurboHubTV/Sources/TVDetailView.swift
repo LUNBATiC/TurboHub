@@ -737,7 +737,7 @@ struct TVDetailView: View {
             detail = result
             if selectedLineIndex >= result.lines.count { selectedLineIndex = 0 }
             isLoading = false
-            app.tvMetadata.register(item: result.item, siteKey: route.siteKey, siteName: site.name)
+            app.tvMetadata.register(item: result.item, siteKey: route.siteKey, siteName: site.name, category: result.item.typeName)
             let elapsed = Int(Date().timeIntervalSince(started) * 1000)
             app.log(.success, stage: "详情", message: "已读取 \(result.item.title)", detail: "\(site.name) · \(result.lines.count) 条线路 · \(elapsed) ms")
             Task { await loadTMDBMetadata(for: result.item) }

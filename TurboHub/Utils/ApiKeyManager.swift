@@ -70,6 +70,23 @@ class ApiKeyManager {
         return get(key: key) != nil
     }
 
+    /// Save or update an API key in Keychain
+    @discardableResult
+    func set(key: String, value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            _ = delete(key: key)
+            return false
+        }
+        return save(key: key, value: trimmed)
+    }
+
+    /// Remove an API key from Keychain
+    @discardableResult
+    func remove(key: String) -> Bool {
+        return delete(key: key)
+    }
+
     // MARK: - Private Methods
 
     /// Initializes API keys from encrypted file on first launch

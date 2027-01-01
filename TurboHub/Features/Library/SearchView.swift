@@ -77,6 +77,16 @@ struct SearchView: View {
         .onChange(of: session.selectedSiteID) { _, _ in
             query = ""
         }
+        .task(id: "\(session.selectedSiteID ?? "")|\(session.submittedQuery)|\(session.searchItems.count)|\(session.searchItems.last?.id ?? "")") {
+            let siteKey = session.selectedSite?.key ?? ""
+            guard !siteKey.isEmpty, !session.searchItems.isEmpty else { return }
+            app.tvMetadata.register(
+                items: session.searchItems,
+                siteKey: siteKey,
+                siteName: session.selectedSiteName,
+                category: "搜索"
+            )
+        }
     }
 
     // MARK: - Header
@@ -306,12 +316,12 @@ struct SearchView: View {
                     app.showBanner("这是源配置中心入口，但当前没有可用的本机 /website 地址", kind: .info)
                 }
             } label: {
-                PosterCard(item: item, large: false)
+                PosterCard(item: item, large: false, siteKey: session.selectedSite?.key ?? "")
             }
             .buttonStyle(.plain)
         } else {
             NavigationLink(value: AppRoute.detail(MediaRoute(siteKey: session.selectedSite?.key ?? "", item: item))) {
-                PosterCard(item: item, large: false)
+                PosterCard(item: item, large: false, siteKey: session.selectedSite?.key ?? "")
             }
             .buttonStyle(.plain)
         }

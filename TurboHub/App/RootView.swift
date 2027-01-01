@@ -63,6 +63,8 @@ struct RouteDestination: View {
             CloudSyncView()
         case .metadata:
             MetadataSettingsView()
+        case .posterWall:
+            PosterWallView()
         case .detail(let mediaRoute):
             DetailView(route: mediaRoute)
         case .webCenter(let url):
