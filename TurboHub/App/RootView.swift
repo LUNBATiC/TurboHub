@@ -40,11 +40,7 @@ struct RouteDestination: View {
     var body: some View {
         switch route {
         case .search:
-            if let session = app.session {
-                SearchView(session: session)
-            } else {
-                MissingSessionView(message: "搜索需要先连接一个媒体库")
-            }
+            SearchView()
         case .settings:
             SettingsView()
         case .libraries:

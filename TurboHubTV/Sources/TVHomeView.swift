@@ -568,117 +568,606 @@ struct TVSearchView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    @State private var pendingRecentSite: RecentSearchSite?
 
-    private var session: ActiveSession? { app.session }
+    private var search: AggregateSearchModel { app.aggregateSearch }
+    private var posterOrigin: String? { app.session?.posterOrigin }
+    private var registrationFingerprint: String {
+        search.sites.map { "\($0.id)|\($0.items.count)|\($0.items.last?.id ?? "")" }.joined(separator: ";")
+    }
 
     var body: some View {
         ZStack {
             AmbientBackground(style: .settings)
                 .ignoresSafeArea()
             VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 14) {
-                    Button("返回") { dismiss() }
-                        .buttonStyle(TVGlassButtonStyle())
-                    Text("搜索")
-                        .font(.system(size: 36, weight: .bold))
-                        .foregroundStyle(Color.thText)
+                header
+                searchBar
+                if !search.hasSearched {
+                    idleContent
+                } else if search.sites.isEmpty {
                     Spacer()
-                    if let session {
-                        Text("当前站点：\(session.selectedSiteName)")
-                            .font(.system(size: 18, weight: .medium))
+                    VStack(spacing: 14) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.system(size: 46, weight: .medium))
+                            .foregroundStyle(Color.thAccent)
+                        Text("没有可搜索的站点")
+                            .font(.system(size: 28, weight: .bold))
+                            .foregroundStyle(Color.thText)
+                        Text(search.lastError ?? "请先在媒体库中添加来源，并确认站点配置里开启了搜索。")
+                            .font(.system(size: 20))
                             .foregroundStyle(Color.thSecondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 900)
                     }
-                }
-                .padding(.horizontal, 40)
-
-                HStack(spacing: 12) {
-                    TextField("输入片名关键词", text: $query)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 23))
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 12)
-                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .onSubmit { submit() }
-                    Button("搜索") { submit() }
-                        .buttonStyle(TVGlassButtonStyle(prominent: true))
-                        .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-                .padding(.horizontal, 40)
-
-                if let session {
-                    if session.searchLoading {
-                        Spacer()
-                        TVSpinnerRow(text: "正在搜索 \(session.selectedSiteName)…")
-                        Spacer()
-                    } else if let failure = session.searchError {
-                        Spacer()
-                        TVFailureCard(failure: failure, retry: { submit() })
-                            .padding(.horizontal, 90)
-                        Spacer()
-                    } else if session.searchItems.isEmpty {
-                        Spacer()
-                        VStack(spacing: 12) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 46, weight: .medium))
-                                .foregroundStyle(Color.thTertiary)
-                            Text(session.hasSearched ? "没有找到相关条目" : "输入关键词搜索当前站点")
-                                .font(.system(size: 24, weight: .semibold))
-                                .foregroundStyle(Color.thSecondary)
-                        }
-                        Spacer()
-                    } else {
-                        ScrollView(.vertical, showsIndicators: false) {
-                            VStack(alignment: .leading, spacing: 16) {
-                                Text("找到 \(session.searchItems.count) 个条目")
-                                    .font(.system(size: 18, weight: .medium))
-                                    .foregroundStyle(Color.thSecondary)
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 280), spacing: 24)], spacing: 28) {
-                                    ForEach(session.searchItems) { item in
-                                        Button {
-                                            app.path.append(.detail(MediaRoute(siteKey: session.selectedSite?.key ?? "", item: item)))
-                                        } label: {
-                                            TVPosterCard(item: item, siteKey: session.selectedSite?.key ?? "")
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                                if session.searchPage < session.searchPageCount {
-                                    HStack {
-                                        Spacer()
-                                        Button(session.searchLoadingMore ? "正在加载…" : "加载更多") {
-                                            Task { await session.loadMoreSearch() }
-                                        }
-                                        .buttonStyle(TVGlassButtonStyle(prominent: true))
-                                        .disabled(session.searchLoadingMore)
-                                        Spacer()
-                                    }
-                                }
-                            }
-                            .padding(.horizontal, 42)
-                            .padding(.bottom, 50)
-                        }
-                        .environment(\.posterOrigin, session.posterOrigin)
-                        .task(id: "\(session.selectedSiteID ?? "")|\(session.searchItems.count)|\(session.searchItems.last?.id ?? "")") {
-                            app.tvMetadata.register(items: session.searchItems, siteKey: session.selectedSite?.key ?? "", siteName: session.selectedSiteName, category: "搜索")
-                        }
-                    }
+                    .frame(maxWidth: .infinity)
+                    Spacer()
                 } else {
-                    Spacer()
-                    Text("当前没有连接的媒体库")
-                        .font(.system(size: 24))
-                        .foregroundStyle(Color.thSecondary)
-                    Spacer()
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 22) {
+                            statusSection
+                            filterSection
+                            resultsToolbar
+                            resultsContent
+                        }
+                        .padding(.horizontal, 42)
+                        .padding(.bottom, 50)
+                    }
                 }
             }
             .padding(.top, 30)
         }
         .preferredColorScheme(.dark)
+        .task(id: registrationFingerprint) {
+            for site in search.sites where !site.items.isEmpty {
+                app.tvMetadata.register(items: site.items, siteKey: site.siteKey, siteName: site.siteName, category: "搜索")
+            }
+        }
+    }
+
+    // MARK: Header & search
+
+    private var header: some View {
+        HStack(spacing: 14) {
+            Button("返回") { dismiss() }
+                .buttonStyle(TVGlassButtonStyle())
+            Text("聚合搜索")
+                .font(.system(size: 36, weight: .bold))
+                .foregroundStyle(Color.thText)
+            Spacer()
+            Text(search.hasSearched
+                 ? "\(search.sites.count) 个站点 · \(search.totalResultCount) 个结果"
+                 : "\(app.libraries.count) 个媒体库 · 跨站点聚合")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(Color.thSecondary)
+        }
+        .padding(.horizontal, 40)
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 12) {
+            TextField("输入片名关键词，一次搜索所有站点", text: $query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 23))
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .onSubmit { submit() }
+            if !query.isEmpty {
+                Button("清空") {
+                    query = ""
+                    pendingRecentSite = nil
+                    search.clearSearch()
+                }
+                .buttonStyle(TVGlassButtonStyle())
+            }
+            Button(search.isSearching ? "重新搜索" : "搜索") { submit() }
+                .buttonStyle(TVGlassButtonStyle(prominent: true))
+                .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .padding(.horizontal, 40)
+    }
+
+    // MARK: Idle history & recent sites
+
+    @ViewBuilder
+    private var idleContent: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 22) {
+                if !search.history.isEmpty {
+                    historySection
+                }
+                if !search.recentSites.isEmpty {
+                    recentSitesSection
+                }
+                if search.history.isEmpty && search.recentSites.isEmpty {
+                    VStack(spacing: 14) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 46, weight: .medium))
+                            .foregroundStyle(Color.thTertiary)
+                        Text("输入关键词开始聚合搜索")
+                            .font(.system(size: 26, weight: .semibold))
+                            .foregroundStyle(Color.thSecondary)
+                        Text("会并发调用所有媒体库里开启搜索的站点，并显示每个站点的成功、失败与耗时。")
+                            .font(.system(size: 19))
+                            .foregroundStyle(Color.thTertiary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 900)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 70)
+                }
+            }
+            .padding(.horizontal, 42)
+            .padding(.bottom, 50)
+        }
+    }
+
+    private var historySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("搜索历史")
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundStyle(Color.thText)
+                Spacer()
+                Button("清空历史") { search.clearHistory() }
+                    .buttonStyle(TVGlassButtonStyle())
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(search.history, id: \.self) { term in
+                        Button {
+                            query = term
+                            pendingRecentSite = nil
+                            submit()
+                        } label: {
+                            Label(term, systemImage: "clock.arrow.circlepath")
+                                .lineLimit(1)
+                                .frame(maxWidth: 360)
+                        }
+                        .buttonStyle(TVGlassButtonStyle())
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        }
+        .padding(24)
+        .glassCard(radius: 26)
+    }
+
+    private var recentSitesSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("最近使用的站点")
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundStyle(Color.thText)
+                Spacer()
+                if pendingRecentSite != nil {
+                    Button("取消限定") { pendingRecentSite = nil }
+                        .buttonStyle(TVGlassButtonStyle())
+                }
+            }
+            Text("点选一个站点后，下一次搜索会默认只看该站点的结果。")
+                .font(.system(size: 17))
+                .foregroundStyle(Color.thSecondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(search.recentSites) { recent in
+                        Button {
+                            selectRecent(recent)
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: pendingRecentSite?.id == recent.id ? "checkmark.circle.fill" : "folder.fill")
+                                    .font(.system(size: 22, weight: .semibold))
+                                    .foregroundStyle(pendingRecentSite?.id == recent.id ? Color.thAccent : Color.white)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(recent.siteName)
+                                        .font(.system(size: 21, weight: .bold))
+                                        .foregroundStyle(Color.white)
+                                        .lineLimit(1)
+                                    Text(recent.libraryName)
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundStyle(Color.thSecondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .padding(.horizontal, 18)
+                            .frame(height: 72)
+                            .frame(maxWidth: 380, alignment: .leading)
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .background(
+                                (pendingRecentSite?.id == recent.id ? Color.thAccent.opacity(0.16) : Color(hex: 0x1E1A28).opacity(0.55)),
+                                in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .strokeBorder(pendingRecentSite?.id == recent.id ? Color.thAccent.opacity(0.8) : Color.white.opacity(0.12), lineWidth: 0.9)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .tvFocusLift(radius: 20, scale: 1.04)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        }
+        .padding(24)
+        .glassCard(radius: 26)
+    }
+
+    // MARK: Status & filters
+
+    private var statusSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                if search.isSearching {
+                    ProgressView().tint(Color.thAccent).scaleEffect(1.1)
+                } else {
+                    Image(systemName: search.failedCount > 0 ? "exclamationmark.triangle.fill" : "checkmark.seal.fill")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(search.failedCount > 0 ? Color.thAccent : Color.thGreen)
+                }
+                Text(search.isSearching
+                     ? "正在搜索 \(search.completedCount)/\(search.sites.count) 个站点"
+                     : "搜索完成 · \(search.sites.count) 个站点")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(Color.thText)
+                Spacer()
+                Text("成功 \(search.successCount) · 失败 \(search.failedCount)")
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(Color.thSecondary)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(search.sites) { site in
+                        siteStatusCard(site)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        }
+    }
+
+    private func siteStatusCard(_ site: AggregateSearchSite) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) {
+                siteStatusIcon(site)
+                Text(site.siteName)
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundStyle(Color.thText)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            Text(site.libraryName)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Color.thSecondary)
+                .lineLimit(1)
+            HStack(spacing: 8) {
+                Text(siteStatusLabel(site))
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(siteStatusColor(site))
+                if let time = Optional(AggregateSearchModel.elapsedText(site.elapsedMs)), !time.isEmpty {
+                    Text(time)
+                        .font(.system(size: 16, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Color.thSecondary)
+                }
+                Spacer(minLength: 0)
+                if site.status == .succeeded {
+                    Text("\(site.resultCount) 部")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color.thSecondary)
+                }
+            }
+            if site.status == .failed {
+                Text(site.error?.localizedSummary ?? "搜索失败")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Color.thSecondary)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("重试") {
+                    search.retrySite(site.id, app: app)
+                }
+                .buttonStyle(TVGlassButtonStyle(prominent: true))
+            }
+        }
+        .padding(18)
+        .frame(width: 320, alignment: .leading)
+        .glassCard(radius: 22, tint: Color(hex: 0x1B1724), tintOpacity: 0.68)
+    }
+
+    @ViewBuilder
+    private func siteStatusIcon(_ site: AggregateSearchSite) -> some View {
+        switch site.status {
+        case .waiting:
+            Image(systemName: "circle.dotted")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Color.thTertiary)
+        case .running:
+            ProgressView().tint(Color.thAccent).scaleEffect(0.85)
+        case .succeeded:
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Color.thGreen)
+        case .failed:
+            Image(systemName: "xmark.octagon.fill")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Color.thRed)
+        }
+    }
+
+    private func siteStatusLabel(_ site: AggregateSearchSite) -> String {
+        switch site.status {
+        case .waiting: return "等待"
+        case .running: return "搜索中"
+        case .succeeded: return "成功"
+        case .failed: return "失败"
+        }
+    }
+
+    private func siteStatusColor(_ site: AggregateSearchSite) -> Color {
+        switch site.status {
+        case .waiting: return .thTertiary
+        case .running: return .thAccent
+        case .succeeded: return .thGreen
+        case .failed: return .thRed
+        }
+    }
+
+    private var filterSection: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                Button("全部 · \(search.totalResultCount)") {
+                    search.selectSiteFilter(nil)
+                }
+                .buttonStyle(TVGlassButtonStyle(prominent: search.selectedSiteFilterID == nil))
+                ForEach(search.sites) { site in
+                    Button("\(site.libraryEmoji) \(site.siteName) · \(site.items.count)") {
+                        search.selectSiteFilter(site.id)
+                    }
+                    .buttonStyle(TVGlassButtonStyle(prominent: search.selectedSiteFilterID == site.id))
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var resultsToolbar: some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(search.mergeSameTitle
+                     ? "合并后 \(search.mergedGroups.count) 组"
+                     : "\(search.visibleHits.count) 个结果")
+                    .font(.system(size: 28, weight: .bold))
+                    .foregroundStyle(Color.thText)
+                if let filterID = search.selectedSiteFilterID,
+                   let site = search.sites.first(where: { $0.id == filterID }) {
+                    Text("只看 \(site.libraryName) · \(site.siteName)")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(Color.thSecondary)
+                }
+            }
+            Spacer()
+            Button {
+                search.mergeSameTitle.toggle()
+            } label: {
+                Label(search.mergeSameTitle ? "已合并同名" : "合并同名", systemImage: search.mergeSameTitle ? "checkmark.circle.fill" : "square.stack.3d.up")
+            }
+            .buttonStyle(TVGlassButtonStyle(prominent: search.mergeSameTitle))
+        }
+    }
+
+    // MARK: Results
+
+    @ViewBuilder
+    private var resultsContent: some View {
+        if search.visibleHits.isEmpty && search.visibleSites.contains(where: \.isRunning) {
+            TVSpinnerRow(text: "正在并发搜索…已完成 \(search.completedCount)/\(search.sites.count) 个站点")
+                .frame(maxWidth: .infinity, minHeight: 260)
+        } else if search.visibleHits.isEmpty {
+            VStack(spacing: 14) {
+                Image(systemName: "sparkle.magnifyingglass")
+                    .font(.system(size: 46, weight: .medium))
+                    .foregroundStyle(Color.thTertiary)
+                Text(emptyResultTitle)
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(Color.thSecondary)
+                    .multilineTextAlignment(.center)
+                if let hint = failureHint {
+                    Text(hint)
+                        .font(.system(size: 19))
+                        .foregroundStyle(Color.thTertiary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 900)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 280)
+        } else if search.mergeSameTitle {
+            mergedResults
+        } else {
+            perSiteResults
+        }
+    }
+
+    private var emptyResultTitle: String {
+        if search.selectedSiteFilterID != nil {
+            return "这个站点没有找到“\(search.submittedQuery)”"
+        }
+        return "所有站点都没有找到“\(search.submittedQuery)”"
+    }
+
+    private var failureHint: String? {
+        if search.failedSites.isEmpty {
+            return "可以换个更短的关键词，或换一个站点范围再试一次。"
+        }
+        return "有 \(search.failedSites.count) 个站点搜索失败，可以在上方的站点状态里单独重试。"
+    }
+
+    private var perSiteResults: some View {
+        LazyVStack(alignment: .leading, spacing: 30) {
+            ForEach(search.visibleSitesWithResults) { site in
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text("\(site.libraryEmoji) \(site.siteName)")
+                            .font(.system(size: 27, weight: .bold))
+                            .foregroundStyle(Color.thText)
+                            .lineLimit(1)
+                        Text(site.libraryName)
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(Color.thSecondary)
+                            .lineLimit(1)
+                        Spacer()
+                        Text("\(site.resultCount) 部")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(Color.thSecondary)
+                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 280), spacing: 24)], spacing: 28) {
+                        ForEach(site.items) { item in
+                            searchCard(search.hit(for: site, item: item))
+                        }
+                    }
+                    if site.page < site.pageCount {
+                        HStack(spacing: 14) {
+                            Spacer()
+                            if let error = site.loadMoreError {
+                                Text(error.localizedSummary)
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(Color.thRed)
+                                    .lineLimit(2)
+                            }
+                            Button(site.isLoadingMore ? "正在加载…" : "加载 \(site.siteName) 更多") {
+                                search.loadMore(siteID: site.id, app: app)
+                            }
+                            .buttonStyle(TVGlassButtonStyle(prominent: true))
+                            .disabled(site.isLoadingMore)
+                            Spacer()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func searchCard(_ hit: AggregateSearchHit) -> some View {
+        Button {
+            open(hit)
+        } label: {
+            TVPosterCard(item: hit.item, siteKey: hit.siteKey)
+                .environment(\.posterOrigin, hit.posterOrigin ?? posterOrigin)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var mergedResults: some View {
+        LazyVStack(alignment: .leading, spacing: 20) {
+            ForEach(search.mergedGroups) { group in
+                mergedGroupCard(group)
+            }
+        }
+    }
+
+    private func mergedGroupCard(_ group: AggregateSearchGroup) -> some View {
+        let primary = group.primary
+        return HStack(alignment: .top, spacing: 20) {
+            if let primary {
+                PosterImage(rawURL: app.tvMetadata.posterURL(for: primary.item, siteKey: primary.siteKey))
+                    .frame(width: 150, height: 214)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+                    .environment(\.posterOrigin, primary.posterOrigin ?? posterOrigin)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text(group.title)
+                    .font(.system(size: 30, weight: .bold))
+                    .foregroundStyle(Color.thText)
+                    .lineLimit(2)
+                if let primary {
+                    let meta = mergedMeta(primary)
+                    if !meta.isEmpty {
+                        Text(meta)
+                            .font(.system(size: 19, weight: .medium))
+                            .foregroundStyle(Color.thSecondary)
+                            .lineLimit(2)
+                    }
+                }
+                Text("\(group.hits.count) 个来源 · \(group.sourceCount) 个站点")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.thAccent)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(group.hits) { hit in
+                            Button {
+                                open(hit)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("\(hit.libraryEmoji) \(hit.siteName)")
+                                            .font(.system(size: 21, weight: .bold))
+                                            .foregroundStyle(Color.white)
+                                            .lineLimit(1)
+                                        Text([hit.libraryName, hit.item.remarks].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                                            .font(.system(size: 15, weight: .medium))
+                                            .foregroundStyle(Color.thSecondary)
+                                            .lineLimit(1)
+                                    }
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 17, weight: .semibold))
+                                        .foregroundStyle(Color.white.opacity(0.55))
+                                }
+                                .padding(.horizontal, 18)
+                                .frame(height: 72)
+                                .frame(width: 360, alignment: .leading)
+                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .background(Color(hex: 0x241C32).opacity(0.58), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+                            }
+                            .buttonStyle(.plain)
+                            .tvFocusLift(radius: 18, scale: 1.03)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(radius: 24, tint: Color(hex: 0x1A1824), tintOpacity: 0.66)
+    }
+
+    private func mergedMeta(_ hit: AggregateSearchHit) -> String {
+        let year = app.tvMetadata.displayYear(for: hit.item, siteKey: hit.siteKey) ?? hit.item.year
+        let rating = app.tvMetadata.displayRating(for: hit.item, siteKey: hit.siteKey)
+        var parts: [String] = []
+        if let remarks = hit.item.remarks?.trimmingCharacters(in: .whitespacesAndNewlines), !remarks.isEmpty {
+            parts.append(remarks)
+        }
+        if let year, !year.isEmpty { parts.append(year) }
+        if let rating, rating > 0 { parts.append(String(format: "TMDB %.1f", rating)) }
+        return parts.prefix(3).joined(separator: " · ")
+    }
+
+    // MARK: Actions
+
+    private func selectRecent(_ recent: RecentSearchSite) {
+        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            pendingRecentSite = pendingRecentSite?.id == recent.id ? nil : recent
+        } else {
+            pendingRecentSite = recent
+            submit()
+        }
     }
 
     private func submit() {
         let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty else { return }
-        Task { await session?.submitSearch(keyword) }
+        let focus = pendingRecentSite
+        pendingRecentSite = nil
+        search.submit(keyword, app: app, focusing: focus)
+    }
+
+    private func open(_ hit: AggregateSearchHit) {
+        search.recordRecentSite(hit)
+        Task { await app.openAggregateSearchHit(hit) }
     }
 }
 

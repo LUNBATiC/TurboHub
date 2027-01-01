@@ -22,6 +22,7 @@ targets:
       - path: ../TurboHub/SharedCoreExports.swift
       - path: ../TurboHub/App/AppModel.swift
       - path: ../TurboHub/App/ActiveSession.swift
+      - path: ../TurboHub/App/AggregateSearchModel.swift
       - path: ../TurboHub/App/SharedCredentialStore.swift
       - path: ../TurboHub/App/PlaybackKeepAlive.swift
       - path: ../TurboHub/App/Theme.swift

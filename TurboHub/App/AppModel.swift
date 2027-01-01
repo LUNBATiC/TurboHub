@@ -80,6 +80,7 @@ final class AppModel {
     let repository: LibraryRepository
     let tvMetadata: TVMetadataHub
     let cloudSync: CloudSyncModel
+    let aggregateSearch: AggregateSearchModel
 
     var libraries: [MediaLibrary]
     var activeLibraryID: UUID?
@@ -107,6 +108,7 @@ final class AppModel {
         self.repository = repository
         self.tvMetadata = TVMetadataHub(rootURL: repository.rootURL)
         self.cloudSync = CloudSyncModel(rootURL: repository.rootURL)
+        self.aggregateSearch = AggregateSearchModel(rootURL: repository.rootURL)
         self.libraries = repository.loadLibraries()
         self.history = repository.loadHistory()
         self.favorites = repository.loadFavorites()
@@ -379,7 +381,7 @@ final class AppModel {
         }
     }
 
-    func activateLibrary(id: UUID) async {
+    func activateLibrary(id: UUID, loadSite: Bool = true) async {
         guard let library = libraries.first(where: { $0.id == id }) else { return }
         if session?.library.kind == .catPaw {
             syncSharedCredentialsFromActiveProfile()
@@ -402,9 +404,11 @@ final class AppModel {
             isActivating = false
             let siteText = newSession.selectedSite?.name ?? "未选择站点"
             log(.success, stage: "连接", message: "\(newSession.library.displayName) 已连接", detail: "\(newSession.sites.count) 个站点 · \(siteText)")
-            let target = newSession
-            Task { @MainActor in
-                await target.loadSelectedSite()
+            if loadSite {
+                let target = newSession
+                Task { @MainActor in
+                    await target.loadSelectedSite()
+                }
             }
         } catch {
             isActivating = false
@@ -1235,6 +1239,71 @@ final class AppModel {
             }
         } else {
             showBanner("这个条目所属的站点已不在当前配置里", kind: .error)
+        }
+    }
+
+    // MARK: - Aggregate search navigation
+
+    /// Switches to the library and site that produced an aggregate search hit, then opens its detail page.
+    func openAggregateSearchHit(_ hit: AggregateSearchHit) async {
+        let switchedLibrary = session?.libraryID != hit.libraryID || activeLibraryID != hit.libraryID
+        if switchedLibrary {
+            await activateLibrary(id: hit.libraryID, loadSite: false)
+        }
+        guard let session, session.libraryID == hit.libraryID else {
+            showBanner("无法连接这个条目所属的媒体库", kind: .error)
+            return
+        }
+        var switchedSite = false
+        if session.selectedSite?.key != hit.siteKey {
+            guard let site = session.sites.first(where: { $0.key == hit.siteKey }) else {
+                showBanner("这个条目所属的站点已不在媒体库配置里", kind: .error)
+                return
+            }
+            session.resetForNewSite(site)
+            if let index = libraries.firstIndex(where: { $0.id == hit.libraryID }) {
+                libraries[index].activeSiteKey = site.key
+                libraries[index].updatedAt = Date()
+                session.library = libraries[index]
+                try? repository.saveLibraries(libraries)
+            }
+            log(.info, stage: "站点", message: "已切换到 \(site.name)", detail: site.api)
+            switchedSite = true
+        }
+        if switchedSite || switchedLibrary {
+            let target = session
+            Task { @MainActor in
+                await target.loadSelectedSite()
+            }
+        }
+        if hit.item.isConfigCenterEntry {
+            if let url = session.websiteURL {
+                path.append(.webCenter(url))
+            } else {
+                showBanner("这是源配置中心入口，但当前没有可用的本机 /website 地址", kind: .info)
+            }
+            return
+        }
+        guard let site = session.sites.first(where: { $0.key == hit.siteKey }) else {
+            showBanner("这个条目所属的站点已不在媒体库配置里", kind: .error)
+            return
+        }
+        let route = MediaRoute(siteKey: site.key, item: hit.item)
+        if !path.contains(.detail(route)) {
+            path.append(.detail(route))
+        }
+    }
+
+    /// After aggregate search touches another CatPaw bundle, switch the embedded Node runtime back to the active
+    /// library so its poster origin and local website keep working.
+    func restoreActiveCatPawRuntimeIfNeeded(for libraryID: UUID) async {
+        guard let session, session.libraryID == libraryID, session.library.kind == .catPaw else { return }
+        if let config = try? await session.client.fetchConfig() {
+            session.config = config
+        }
+        let port = await NodeHostClient.shared.runningBundlePort()
+        if port > 0 {
+            session.runtimePort = port
         }
     }
 

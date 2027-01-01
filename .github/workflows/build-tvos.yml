@@ -9,6 +9,7 @@ on:
       - "TurboHub/SharedCoreExports.swift"
       - "TurboHub/App/AppModel.swift"
       - "TurboHub/App/ActiveSession.swift"
+      - "TurboHub/App/AggregateSearchModel.swift"
       - "TurboHub/App/SharedCredentialStore.swift"
       - "TurboHub/App/PlaybackKeepAlive.swift"
       - "TurboHub/App/Theme.swift"
