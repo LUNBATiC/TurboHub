@@ -1,3 +1,4 @@
+# Builds the unsigned iOS IPA for every change outside TurboHubTV and publishes it to the repository root.
 name: Build unsigned IPA
 
 on:
