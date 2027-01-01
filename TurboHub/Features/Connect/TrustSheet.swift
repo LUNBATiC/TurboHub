@@ -86,7 +86,7 @@ struct TrustSheet: View {
                                 .font(.thHeadline(15))
                                 .foregroundStyle(Color.thText)
                         }
-                        Text("猫源脚本是第三方程序，会在 TurboHub 内嵌的 Node 运行时中执行，可以发起网络请求，并在自己的配置目录里保存数据。TurboHub 不会自动运行未知脚本；脚本内容变化时会重新请求你的确认。")
+                        Text("猫源脚本是第三方程序，会在 TurboHub 内嵌的 Node 运行时中执行，可以发起网络请求，并在自己的配置目录里保存数据；运行后脚本可读取本源保存的网盘登录信息。TurboHub 不会自动运行未知脚本；脚本内容变化时会重新请求你的确认。")
                             .font(.system(size: 13.5))
                             .foregroundStyle(Color.thSecondary)
                             .fixedSize(horizontal: false, vertical: true)

@@ -23,7 +23,11 @@ var WidgetMetadata = {
 };
 
 var HISTORY_KEY = "tx:hist";
-var HISTORY_LIMIT = 5;
+var HISTORY_LIMIT = 20;
+
+function isPlayableURL(value) {
+  return typeof value === "string" && /^https?:\/\//i.test(value.trim());
+}
 
 function readHistory() {
   try {
@@ -80,13 +84,15 @@ function episodeLabel(item) {
 
 function toEpisodeItems(entry) {
   var shared = entry.h || {};
-  return (entry.eps || []).map(function (item, index) {
-    var key = item && item.i ? String(item.i) : String(entry.a) + ":" + index;
+  var items = [];
+  (entry.eps || []).forEach(function (item, index) {
+    if (!item || !isPlayableURL(item.u)) return;
+    var key = item.i ? String(item.i) : String(entry.a) + ":" + index;
     var headers = mergedHeaders(shared, item.h);
     var episode = {
       id: key,
       type: "url",
-      title: episodeLabel(item || {}),
+      title: episodeLabel(item),
       videoUrl: item.u
     };
     var season = Number(item.s) || 0;
@@ -94,14 +100,15 @@ function toEpisodeItems(entry) {
     if (season > 0) episode.season = season;
     if (number > 0) episode.episode = number;
     if (hasKeys(headers)) episode.customHeaders = headers;
-    if (item.sub) {
+    if (isPlayableURL(item.sub)) {
       var subtitleHeaders = mergedHeaders(null, item.sh);
       var subtitle = { url: item.sub, title: "外挂字幕", language: "zh-CN", isDefault: true };
       if (hasKeys(subtitleHeaders)) subtitle.customHeaders = subtitleHeaders;
       episode.externalSubtitles = [subtitle];
     }
-    return episode;
+    items.push(episode);
   });
+  return items;
 }
 
 async function loadInbox() {
@@ -126,6 +133,7 @@ async function loadInbox() {
     } else if (firstEpisode.e) {
       parts.push("第 " + firstEpisode.e + " 集");
     }
+    var isSeries = (entry.eps || []).length > 1 || !!firstEpisode.s || !!firstEpisode.e;
     return {
       id: "turbohub:" + entry.a,
       type: "url",
@@ -134,7 +142,7 @@ async function loadInbox() {
       subtitle: parts.join(" · "),
       coverUrl: entry.p || undefined,
       description: entry.d || undefined,
-      mediaType: "movie"
+      mediaType: isSeries ? "tv" : "movie"
     };
   });
 }
@@ -187,8 +195,12 @@ async function ingest(params) {
   } catch (e) {
     return { message: "收到的数据无法解析，请在 TurboHub 重新点一次播放" };
   }
-  if (!payload || !payload.t || !payload.eps || !payload.eps.length) {
+  if (!payload || !payload.t || !Array.isArray(payload.eps) || !payload.eps.length) {
     return { message: "收到的播放任务不完整，请在 TurboHub 重新点一次播放" };
+  }
+  payload.eps = payload.eps.filter(function (item) { return item && isPlayableURL(item.u); });
+  if (!payload.eps.length) {
+    return { message: "收到的剧集地址无效，请在 TurboHub 重新点一次播放" };
   }
   var token = String(payload.a || params.session || String(Date.now()));
   payload.a = token;

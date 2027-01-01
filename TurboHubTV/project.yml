@@ -1,6 +1,6 @@
 name: TurboHubTV
 options:
-  bundleIdPrefix: com.organizationName
+  bundleIdPrefix: com.lunbatic
   deploymentTarget:
     tvOS: "26.0"
 packages:
@@ -47,7 +47,7 @@ targets:
         product: NodeMobileRuntime
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.organizationName.TurboHub.tv
+        PRODUCT_BUNDLE_IDENTIFIER: com.lunbatic.TurboHub.tv
         PRODUCT_NAME: TurboHub
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Info.plist

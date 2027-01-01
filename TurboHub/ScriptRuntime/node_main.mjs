@@ -68,7 +68,7 @@ if (process.platform === 'ios') {
   }
 }
 
-process.env.NODE_ENV = 'development';
+process.env.NODE_ENV = 'production';
 process.env.HOST = '127.0.0.1';
 process.env.DEV_HTTP_PORT = '0';
 process.env.CATVOD_DISABLE_AUTOSTART = '1';

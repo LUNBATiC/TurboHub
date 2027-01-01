@@ -11,8 +11,8 @@ enum RexBridge {
     static let moduleName = "TurboHub 桥接"
 
     /// Module script, served from the repository through jsDelivr (reachable from mainland networks).
-    static let moduleScriptURL = "https://cdn.jsdelivr.net/gh/LUNBATiC/TurboHub@main/TurboHub/Resources/TurboHubBridge.js"
-    static let moduleScriptFallbackURL = "https://raw.githubusercontent.com/LUNBATiC/TurboHub/main/TurboHub/Resources/TurboHubBridge.js"
+    static let moduleScriptURL = "https://cdn.jsdelivr.net/gh/LUNBATiC/TurboHub@v1.0.0/TurboHub/Resources/TurboHubBridge.js"
+    static let moduleScriptFallbackURL = "https://raw.githubusercontent.com/LUNBATiC/TurboHub/v1.0.0/TurboHub/Resources/TurboHubBridge.js"
     static let moduleSourcePageURL = "https://github.com/LUNBATiC/TurboHub/blob/main/TurboHub/Resources/TurboHubBridge.js"
 
     struct Episode {

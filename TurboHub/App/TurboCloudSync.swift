@@ -266,7 +266,7 @@ enum TurboCloudSyncService {
         if let names = try? fileManager.contentsOfDirectory(atPath: tmdbDir.path).sorted() {
             for name in names where name.hasSuffix(".json") {
                 let url = tmdbDir.appendingPathComponent(name)
-                let limit = name == "cache.json" ? 8 * 1024 * 1024 : (name == "wall.json" ? 4 * 1024 * 1024 : 512 * 1024)
+                let limit = name == "cache.json" ? 1536 * 1024 : (name == "wall.json" ? 1024 * 1024 : 512 * 1024)
                 if let data = try? Data(contentsOf: url), data.count <= limit {
                     archive.files["TMDB/\(name)"] = data
                     if name == "overrides.json",
@@ -315,13 +315,8 @@ enum TurboCloudSyncService {
         let summaryObject = (try? JSONSerialization.jsonObject(with: summaryData)) ?? [:]
 
         // Preserve everything else stored for this account (for example the Muse backup in the root object).
-        let existingRoot: [String: Any]
-        do {
-            existingRoot = try await fetchRoot().root
-        } catch {
-            if let failure = error as? CloudSyncFailure, failure.message.contains("过期") { throw failure }
-            existingRoot = [:]
-        }
+        // If reading the existing root fails, stop instead of uploading an empty root that would wipe it.
+        let existingRoot = try await fetchRoot().root
         var root = existingRoot
         root[namespaceKey] = [
             "v": 1,
@@ -458,7 +453,7 @@ final class CloudSyncModel {
 
     init(rootURL: URL) {
         self.rootURL = rootURL
-        self.includeCredentials = UserDefaults.standard.object(forKey: Self.credentialsKey) as? Bool ?? true
+        self.includeCredentials = UserDefaults.standard.object(forKey: Self.credentialsKey) as? Bool ?? false
         self.autoSyncEnabled = UserDefaults.standard.bool(forKey: Self.autoKey)
         self.scopeRaw = CloudSyncScope.raw
         self.email = CloudSyncKeychain.email
@@ -635,14 +630,20 @@ final class CloudSyncModel {
     private func autoSyncTick() async {
         guard autoSyncEnabled, isLoggedIn, !isWorking else { return }
         let hash = Self.fingerprint(rootURL: rootURL)
-        if lastAutoHash == nil { lastAutoHash = hash; return }
+        if lastAutoHash == nil {
+            lastAutoHash = hash
+            return
+        }
         guard hash != lastAutoHash else { return }
-        lastAutoHash = hash
+        // At most one automatic upload every five minutes; changes in between are folded into that upload.
+        if let lastAutoUpload, Date().timeIntervalSince(lastAutoUpload) < 300 { return }
         isWorking = true
         defer { isWorking = false }
         do {
             let summary = try await TurboCloudSyncService.upload(rootURL: rootURL, includeCredentials: includeCredentials)
             self.summary = summary
+            lastAutoHash = hash
+            lastAutoUpload = Date()
             let formatter = DateFormatter()
             formatter.dateFormat = "HH:mm"
             statusMessage = "已实时同步 \(formatter.string(from: Date()))"
@@ -657,8 +658,10 @@ final class CloudSyncModel {
         let candidates = [
             rootURL.appendingPathComponent("libraries.json"),
             rootURL.appendingPathComponent("history.json"),
+            rootURL.appendingPathComponent("favorites.json"),
             rootURL.appendingPathComponent("SharedCredentials"),
-            rootURL.appendingPathComponent("TMDB")
+            rootURL.appendingPathComponent("TMDB"),
+            rootURL.appendingPathComponent("Libraries")
         ]
         for url in candidates {
             if let attrs = try? fm.attributesOfItem(atPath: url.path) {
@@ -667,7 +670,10 @@ final class CloudSyncModel {
                 hash.combine((attrs[.size] as? NSNumber)?.intValue ?? 0)
             }
             if let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey]) {
-                for case let child as URL in enumerator where child.pathExtension == "json" {
+                for case let child as URL in enumerator {
+                    let ext = child.pathExtension.lowercased()
+                    let name = child.lastPathComponent.lowercased()
+                    guard ext == "json" || ext == "js" || name == "package.json" else { continue }
                     if let values = try? child.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]) {
                         hash.combine(child.lastPathComponent)
                         hash.combine(values.contentModificationDate?.timeIntervalSince1970 ?? 0)

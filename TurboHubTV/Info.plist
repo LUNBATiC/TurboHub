@@ -52,7 +52,7 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.organizationName.TurboHub.tv</string>
+			<string>com.lunbatic.TurboHub.tv</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>turbohub</string>

@@ -421,7 +421,7 @@ struct AboutView: View {
                         title: "已核实并实现的协议",
                         icon: "checkmark.seal.fill",
                         rows: [
-                            ("猫源入口（示例已实测）", "https://cat.shayin.cc.cd/vip/index.js.md5 只返回 32 位十六进制 MD5（1a40d22b…cbe6）。TurboHub 会继续下载 index.js，核对 MD5 一致后才算校验通过，不会把校验值当成媒体列表。"),
+                            ("猫源入口（示例）", "https://cat.shayin.cc.cd/vip/index.js.md5 返回 32 位十六进制 MD5。TurboHub 会继续下载 index.js，核对 MD5 一致后才算校验通过，不会把校验值当成媒体列表。"),
                             ("Open 服务 /config", "GET /config 返回站点列表；每个站点通过 POST init、home、category、search、detail、play 调用。不运行任何本地脚本。"),
                             ("CatPaw 分发包", "index.js 是 CommonJS 程序，导出 start(config) 并在本地启动 HTTP 服务，再提供同一套 /config 与 /spider 接口；dist.zip 会解压出 index.js 与可选的 index.config.js。"),
                             ("外部播放器", "Infuse 官方 API 明确回传 position；SenPlayer 只验证了启动地址，不回传进度。两者都支持 MKV、MP4、ISO 等原盘格式；猫源与 115 等网盘线路的请求头、HLS 与 Range 由 TurboHub 本机代理负责。")
