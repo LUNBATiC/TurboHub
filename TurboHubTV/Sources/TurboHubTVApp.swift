@@ -107,6 +107,8 @@ struct TVRouteDestination: View {
             TVCloudSyncView()
         case .metadata:
             TVMetadataSettingsView()
+        case .homeLayout:
+            TVHomeLayoutSettingsView()
         case .externalPlayers:
             TVExternalPlayersView()
         case .diagnostics:

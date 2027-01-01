@@ -27,6 +27,13 @@ struct SettingsView: View {
                         SectionCaption(title: "观看体验")
                         SettingsCard {
                             SettingsRow(
+                                icon: "slider.horizontal.3",
+                                title: "首页布局",
+                                subtitle: "调整首页横向分区的显示顺序与隐藏状态",
+                                trailingText: "\(app.visibleHomeSectionCount)/\(app.homeLayout.count) 个分区"
+                            ) { app.path.append(.homeLayout) }
+                            RowDivider()
+                            SettingsRow(
                                 icon: "play.rectangle.on.rectangle",
                                 title: "外部播放器",
                                 subtitle: "Infuse、SenPlayer 交接、本机代理与进度回调"

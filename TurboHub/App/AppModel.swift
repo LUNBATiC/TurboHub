@@ -21,6 +21,7 @@ enum AppRoute: Hashable {
     case cloudAccounts
     case cloudSync
     case metadata
+    case homeLayout
     case detail(MediaRoute)
     case webCenter(URL)
 }
@@ -91,6 +92,7 @@ final class AppModel {
     var session: ActiveSession?
     var path: [AppRoute] = []
     var banner: BannerMessage?
+    var homeLayout: [HomeSectionPreference]
 
     var isActivating = false
     var activationError: SourceFailure?
@@ -113,6 +115,7 @@ final class AppModel {
         self.history = repository.loadHistory()
         self.favorites = repository.loadFavorites()
         self.diagnostics = repository.loadDiagnostics()
+        self.homeLayout = HomeLayoutStore.load()
         let saved = UserDefaults.standard.string(forKey: Self.activeLibraryKey).flatMap(UUID.init(uuidString:))
         if let saved, libraries.contains(where: { $0.id == saved }) {
             activeLibraryID = saved
@@ -134,6 +137,41 @@ final class AppModel {
             pinnedCloudLibraryID = nil
             UserDefaults.standard.removeObject(forKey: Self.pinnedCloudLibraryKey)
         }
+    }
+
+    // MARK: - Home layout
+
+    var visibleHomeSectionCount: Int {
+        homeLayout.filter(\.visible).count
+    }
+
+    var isHomeLayoutDefault: Bool {
+        homeLayout == HomeLayoutStore.defaultPreferences
+    }
+
+    func setHomeLayout(_ preferences: [HomeSectionPreference]) {
+        let normalized = HomeLayoutStore.normalized(preferences)
+        homeLayout = normalized
+        HomeLayoutStore.save(normalized)
+    }
+
+    func moveHomeSection(from source: Int, to target: Int) {
+        guard homeLayout.indices.contains(source), homeLayout.indices.contains(target), source != target else { return }
+        var updated = homeLayout
+        let item = updated.remove(at: source)
+        updated.insert(item, at: target)
+        setHomeLayout(updated)
+    }
+
+    func setHomeSectionVisible(_ section: HomeSectionKind, visible: Bool) {
+        guard let index = homeLayout.firstIndex(where: { $0.section == section }) else { return }
+        var updated = homeLayout
+        updated[index].visible = visible
+        setHomeLayout(updated)
+    }
+
+    func resetHomeLayout() {
+        setHomeLayout(HomeLayoutStore.defaultPreferences)
     }
 
     // MARK: - Basic state
@@ -349,6 +387,7 @@ final class AppModel {
         history = repository.loadHistory()
         favorites = repository.loadFavorites()
         diagnostics = repository.loadDiagnostics()
+        homeLayout = HomeLayoutStore.load()
         tvMetadata.reloadFromDisk()
         let saved = UserDefaults.standard.string(forKey: Self.activeLibraryKey).flatMap(UUID.init(uuidString:))
         if let saved, libraries.contains(where: { $0.id == saved }) {

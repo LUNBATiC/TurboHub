@@ -53,6 +53,9 @@ struct TVSettingsView: View {
                         settingsTile(icon: "play.tv.fill", title: "外部播放器", subtitle: "Infuse / SenPlayer / Rex", emphasized: false) {
                             app.path.append(.externalPlayers)
                         }
+                        settingsTile(icon: "slider.horizontal.3", title: "首页布局", subtitle: "\(app.visibleHomeSectionCount)/\(app.homeLayout.count) 个分区显示 · 调整顺序与隐藏", emphasized: false) {
+                            app.path.append(.homeLayout)
+                        }
                         settingsTile(icon: "bookmark.fill", title: "我的收藏与追剧", subtitle: "\(app.favoritesForActiveLibrary.count) 个收藏 · \(app.sortedHistoryForActiveLibrary().count) 条观看记录", emphasized: false) {
                             app.path.append(.history)
                         }

@@ -343,16 +343,30 @@ struct TVHomeView: View {
     @ViewBuilder
     private func tvHorizontalSections(session: ActiveSession) -> some View {
         let siteKey = session.selectedSite?.key ?? ""
-        let hot = (session.home?.items.isEmpty == false ? session.home?.items : session.items) ?? []
-        if !hot.isEmpty {
-            tvPosterRow(title: "热门推荐", items: Array(hot.prefix(14)), siteKey: siteKey)
+        ForEach(app.homeLayout) { preference in
+            if preference.visible {
+                tvHomeSection(preference.section, session: session, siteKey: siteKey)
+            }
         }
-        if !session.items.isEmpty {
-            tvPosterRow(title: "最新更新", items: Array(session.items.prefix(14)), siteKey: siteKey)
-        }
-        let recent = app.uniqueRecentHistory
-        if !recent.isEmpty {
-            tvHistoryRow(entries: Array(recent.prefix(14)))
+    }
+
+    @ViewBuilder
+    private func tvHomeSection(_ section: HomeSectionKind, session: ActiveSession, siteKey: String) -> some View {
+        switch section {
+        case .hot:
+            let hot = (session.home?.items.isEmpty == false ? session.home?.items : session.items) ?? []
+            if !hot.isEmpty {
+                tvPosterRow(title: section.title, items: Array(hot.prefix(14)), siteKey: siteKey)
+            }
+        case .latest:
+            if !session.items.isEmpty {
+                tvPosterRow(title: section.title, items: Array(session.items.prefix(14)), siteKey: siteKey)
+            }
+        case .watching:
+            let recent = app.uniqueRecentHistory
+            if !recent.isEmpty {
+                tvHistoryRow(entries: Array(recent.prefix(14)))
+            }
         }
     }
 

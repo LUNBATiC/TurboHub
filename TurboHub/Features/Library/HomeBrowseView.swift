@@ -606,17 +606,31 @@ private struct BrowseContentView: View {
 
     @ViewBuilder
     private var horizontalSections: some View {
+        ForEach(app.homeLayout) { preference in
+            if preference.visible {
+                homeSection(preference.section)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func homeSection(_ section: HomeSectionKind) -> some View {
         let siteKey = session.selectedSite?.key ?? ""
-        let hot = (session.home?.items.isEmpty == false ? session.home?.items : session.items) ?? []
-        if !hot.isEmpty {
-            posterRow(title: "热门推荐", items: Array(hot.prefix(12)), siteKey: siteKey)
-        }
-        if !session.items.isEmpty {
-            posterRow(title: "最新更新", items: Array(session.items.prefix(12)), siteKey: siteKey)
-        }
-        let recent = app.uniqueRecentHistory
-        if !recent.isEmpty {
-            historyRow(entries: Array(recent.prefix(12)))
+        switch section {
+        case .hot:
+            let hot = (session.home?.items.isEmpty == false ? session.home?.items : session.items) ?? []
+            if !hot.isEmpty {
+                posterRow(title: section.title, items: Array(hot.prefix(12)), siteKey: siteKey)
+            }
+        case .latest:
+            if !session.items.isEmpty {
+                posterRow(title: section.title, items: Array(session.items.prefix(12)), siteKey: siteKey)
+            }
+        case .watching:
+            let recent = app.uniqueRecentHistory
+            if !recent.isEmpty {
+                historyRow(entries: Array(recent.prefix(12)))
+            }
         }
     }
 

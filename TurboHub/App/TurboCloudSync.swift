@@ -279,7 +279,7 @@ enum TurboCloudSyncService {
 
         // Small app settings; keys are migrated explicitly so nothing secret leaks by accident.
         let defaults = UserDefaults.standard
-        for key in ["TurboHub.activeLibraryID", "TurboHub.pinnedCloudLibraryID"] {
+        for key in ["TurboHub.activeLibraryID", "TurboHub.pinnedCloudLibraryID", HomeLayoutStore.storageKey] {
             if let value = defaults.string(forKey: key), !value.isEmpty {
                 archive.settings[key] = value
             }
@@ -655,6 +655,10 @@ final class CloudSyncModel {
     private static func fingerprint(rootURL: URL) -> Int {
         let fm = FileManager.default
         var hash = Hasher()
+        if let layout = UserDefaults.standard.string(forKey: HomeLayoutStore.storageKey) {
+            hash.combine("homeLayout")
+            hash.combine(layout)
+        }
         let candidates = [
             rootURL.appendingPathComponent("libraries.json"),
             rootURL.appendingPathComponent("history.json"),
