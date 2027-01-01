@@ -13,6 +13,7 @@ struct TVHomeView: View {
     @FocusState private var homeFocus: HomeFocus?
     @FocusState private var focusedSectionItem: String?
     @State private var lastScrollSection = ""
+    @State private var didInitialFocus = false
 
     private enum HomeFocus: Hashable {
         case menu
@@ -28,7 +29,6 @@ struct TVHomeView: View {
             if let session = app.session, app.activationError == nil {
                 browseContent(session: session)
                     .environment(\.posterOrigin, session.posterOrigin)
-                    .defaultFocus($homeFocus, .menu)
                     .task(id: "\(session.selectedSiteID ?? "")|\(session.selectedCategoryID ?? "home")|\(session.items.count)|\(session.items.last?.id ?? "")") {
                         let siteKey = session.selectedSite?.key ?? ""
                         let siteName = session.selectedSiteName
@@ -139,7 +139,6 @@ struct TVHomeView: View {
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: showSitePicker)
         .animation(.spring(response: 0.30, dampingFraction: 0.82), value: showActionPanel)
         .onChange(of: app.session?.selectedCategoryID) { _, _ in tvHeroIndex = 0 }
-        .onChange(of: app.session?.items.first?.id) { _, _ in tvHeroIndex = 0 }
         .onChange(of: showSitePicker) { _, open in
             if !open, !showActionPanel {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { homeFocus = .menu }
@@ -238,6 +237,14 @@ struct TVHomeView: View {
                         withAnimation(.easeInOut(duration: 0.22)) {
                             proxy.scrollTo("section-\(section)", anchor: .top)
                         }
+                    }
+                }
+                .task {
+                    guard !didInitialFocus else { return }
+                    didInitialFocus = true
+                    try? await Task.sleep(nanoseconds: 160_000_000)
+                    if homeFocus == nil {
+                        homeFocus = .menu
                     }
                 }
             }

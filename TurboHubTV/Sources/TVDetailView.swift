@@ -34,6 +34,7 @@ struct TVDetailView: View {
 
     private enum DetailFocus: Hashable {
         case back
+        case heroPlay
     }
     @FocusState private var detailFocus: DetailFocus?
 
@@ -65,8 +66,9 @@ struct TVDetailView: View {
         ZStack {
             PosterAmbientBackground(posterURL: heroBackdrop, style: .detail)
 
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 24) {
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 24) {
                     HStack {
                         Button {
                             dismiss()
@@ -95,8 +97,7 @@ struct TVDetailView: View {
 
                     if isLoading {
                         TVSpinnerRow(text: "正在读取详情…")
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 80)
+                            .frame(maxWidth: .infinity, minHeight: 560)
                     } else if let error {
                         TVFailureCard(
                             failure: error,
@@ -114,21 +115,37 @@ struct TVDetailView: View {
                 }
                 .padding(.horizontal, 40)
                 .padding(.vertical, 30)
+                .id("detail-top")
+                }
+                .onChange(of: isLoading) { _, loading in
+                    guard !loading, !didFocusInitial else { return }
+                    if detail != nil, error == nil {
+                        didFocusInitial = true
+                        DispatchQueue.main.async {
+                            if let line = currentLine, resumeEpisode(for: line) != nil {
+                                detailFocus = .heroPlay
+                            } else {
+                                detailFocus = .back
+                            }
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                proxy.scrollTo("detail-top", anchor: .top)
+                            }
+                        }
+                    } else if error != nil {
+                        didFocusInitial = true
+                        DispatchQueue.main.async {
+                            detailFocus = .back
+                        }
+                    }
+                }
             }
         }
         .disabled(playbackTarget != nil)
-        .defaultFocus($detailFocus, .back)
         .preferredColorScheme(.dark)
         .environment(\.posterOrigin, session?.posterOrigin)
         .task {
             guard !didLoad else { return }
             didLoad = true
-            if !didFocusInitial {
-                didFocusInitial = true
-                DispatchQueue.main.async {
-                    detailFocus = .back
-                }
-            }
             await loadDetail()
         }
         .overlay {
@@ -245,6 +262,7 @@ struct TVDetailView: View {
                                     .font(.system(size: 21, weight: .bold))
                             }
                             .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
+                            .focused($detailFocus, equals: .heroPlay)
                         }
                         Button {
                             showFavoriteSheet = true
@@ -573,13 +591,10 @@ struct TVDetailView: View {
         let manual = app.tvMetadata.hasManualSelection(siteKey: route.siteKey, itemID: currentItem.id)
         let tmdbTitle = tmdbEpisode?.title?.trimmingCharacters(in: .whitespacesAndNewlines)
         let tmdbStill = tmdbEpisode?.stillURL
-        let originalName = episode.name
         let thumbnail: String? = manual
             ? ((tmdbStill?.isEmpty == false ? tmdbStill : nil) ?? currentItem.poster)
             : (currentItem.poster ?? (tmdbStill?.isEmpty == false ? tmdbStill : nil))
-        let title: String = manual
-            ? ((tmdbTitle?.isEmpty == false ? tmdbTitle : nil) ?? originalName)
-            : (originalName.isEmpty ? (tmdbTitle ?? originalName) : originalName)
+        let title = episodeTitle(episode: episode, tmdbTitle: tmdbTitle, manual: manual)
         let runtimeLabel = tmdbEpisode?.runtime.flatMap { $0 > 0 ? "\($0) 分钟" : nil }
         let sizeLabel = MediaFileClassifier.sizeLabel(from: episode.name) ?? runtimeLabel
         let quality = TVMediaQualityParser.parse(episode.name + " " + line.name + " " + currentItem.title)
@@ -655,13 +670,10 @@ struct TVDetailView: View {
         let manual = app.tvMetadata.hasManualSelection(siteKey: route.siteKey, itemID: currentItem.id)
         let tmdbTitle = tmdbEpisode?.title?.trimmingCharacters(in: .whitespacesAndNewlines)
         let tmdbStill = tmdbEpisode?.stillURL
-        let originalName = episode.name
         let thumbnail: String? = manual
             ? ((tmdbStill?.isEmpty == false ? tmdbStill : nil) ?? currentItem.poster)
             : (currentItem.poster ?? (tmdbStill?.isEmpty == false ? tmdbStill : nil))
-        let title: String = manual
-            ? ((tmdbTitle?.isEmpty == false ? tmdbTitle : nil) ?? originalName)
-            : (originalName.isEmpty ? (tmdbTitle ?? originalName) : originalName)
+        let title = episodeTitle(episode: episode, tmdbTitle: tmdbTitle, manual: manual)
         let runtimeLabel = tmdbEpisode?.runtime.flatMap { $0 > 0 ? "\($0) 分钟" : nil }
         let bottom = MediaFileClassifier.sizeLabel(from: episode.name) ?? runtimeLabel
         let quality = TVMediaQualityParser.parse(episode.name + " " + line.name + " " + currentItem.title)
@@ -920,6 +932,34 @@ struct TVDetailView: View {
 
     private func historyEntry(line: PlayLine, episode: Episode) -> PlaybackHistoryEntry? {
         app.latestHistoryEntry(siteKey: route.siteKey, itemID: currentItem.id, lineFlag: line.flag, episodeID: episode.episodeID)
+    }
+
+    private func episodeTitle(episode: Episode, tmdbTitle: String?, manual: Bool) -> String {
+        let cleanTMDB = tmdbTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if manual, !cleanTMDB.isEmpty { return cleanTMDB }
+        let cleaned = Self.cleanedEpisodeName(episode.name)
+        if !cleaned.isEmpty { return cleaned }
+        return cleanTMDB.isEmpty ? episode.name : cleanTMDB
+    }
+
+    /// Turns long cloud-drive file names such as `[8.5GB]Euphoria.S01E03.2160p.mkv` into a short readable title.
+    private static func cleanedEpisodeName(_ raw: String) -> String {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let ext = MediaFileClassifier.fileExtension(of: text) {
+            let suffix = "." + ext
+            if text.lowercased().hasSuffix(suffix) {
+                text = String(text.dropLast(suffix.count))
+            }
+        }
+        text = text.replacingOccurrences(of: #"\[[^\]]*\]|【[^】]*】"#, with: " ", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"[._]+"#, with: " ", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let limit = 34
+        if text.count > limit {
+            text = String(text.prefix(limit)).trimmingCharacters(in: .whitespaces) + "…"
+        }
+        return text
     }
 
     private func shortTime(_ seconds: Double) -> String {

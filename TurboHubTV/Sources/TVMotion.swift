@@ -75,8 +75,8 @@ struct TVPosterCard: View {
             )
         }
         .padding(large ? 9 : 7)
+        .background(Color(hex: 0x14111C).opacity(0.82), in: RoundedRectangle(cornerRadius: outerRadius, style: .continuous))
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: outerRadius, style: .continuous))
-        .background(Color(hex: 0x15121E).opacity(0.42), in: RoundedRectangle(cornerRadius: outerRadius, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: outerRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: outerRadius, style: .continuous)
@@ -228,8 +228,8 @@ struct PosterAmbientBackground: View {
                             .scaledToFill()
                             .scaleEffect(1.14)
                             .blur(radius: 40)
-                            .saturation(1.35)
-                            .opacity(0.64)
+                            .saturation(1.25)
+                            .opacity(0.44)
                     }
                 }
                 .id(posterURL)
@@ -237,14 +237,14 @@ struct PosterAmbientBackground: View {
             }
             LinearGradient(
                 colors: [
-                    Color(hex: 0x0B0911).opacity(0.18),
-                    Color(hex: 0x0B0911).opacity(0.36),
-                    Color(hex: 0x0B0911).opacity(0.58)
+                    Color(hex: 0x0B0911).opacity(0.30),
+                    Color(hex: 0x0B0911).opacity(0.48),
+                    Color(hex: 0x0B0911).opacity(0.68)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
-            Color.black.opacity(0.04)
+            Color.black.opacity(0.12)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
@@ -261,25 +261,15 @@ struct TVGlassCardModifier: ViewModifier {
     var strokeOpacity: Double = 0.10
 
     func body(content: Content) -> some View {
-        content
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .background(
-                LinearGradient(
-                    colors: [
-                        Color.white.opacity(0.12),
-                        Color.white.opacity(0.035),
-                        tint.opacity(min(max(tintOpacity, 0), 1) * 0.18)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                in: RoundedRectangle(cornerRadius: radius, style: .continuous)
-            )
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return content
+            .background(Color(hex: 0x14111C).opacity(0.56), in: shape)
+            .background(.ultraThinMaterial, in: shape)
             .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                shape
                     .fill(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.10), .clear],
+                            colors: [Color.white.opacity(0.055), .clear],
                             startPoint: .top,
                             endPoint: .center
                         )
@@ -287,10 +277,10 @@ struct TVGlassCardModifier: ViewModifier {
                     .allowsHitTesting(false)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                shape
                     .strokeBorder(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.40), Color.white.opacity(0.08)],
+                            colors: [Color.white.opacity(0.34), Color.white.opacity(0.07)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
@@ -299,12 +289,11 @@ struct TVGlassCardModifier: ViewModifier {
                     .allowsHitTesting(false)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                shape
                     .strokeBorder(Color.white.opacity(strokeOpacity), lineWidth: 0.7)
                     .allowsHitTesting(false)
             )
-            .shadow(color: .black.opacity(0.20), radius: 20, x: 0, y: 10)
-            .shadow(color: .white.opacity(0.04), radius: 2, x: 0, y: -1)
+            .shadow(color: .black.opacity(0.26), radius: 20, x: 0, y: 10)
     }
 }
 
@@ -315,37 +304,6 @@ extension View {
 }
 
 // MARK: - Focus & buttons
-
-/// Focus lift without any opaque white system highlight: only a translucent glass ring, depth shadow and spring scale.
-struct TVFocusLift: ViewModifier {
-    var radius: CGFloat = 20
-    var scale: CGFloat = 1.045
-    @Environment(\.isFocused) private var isFocused
-
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(isFocused ? scale : 1)
-            .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(isFocused ? 0.95 : 0),
-                                Color.white.opacity(isFocused ? 0.35 : 0)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: isFocused ? 2 : 0
-                    )
-                    .allowsHitTesting(false)
-            )
-            .shadow(color: isFocused ? Color.white.opacity(0.20) : .clear, radius: isFocused ? 18 : 0, x: 0, y: 8)
-            .shadow(color: isFocused ? Color.thAccent.opacity(0.12) : .clear, radius: isFocused ? 14 : 0)
-            .animation(.interactiveSpring(response: 0.30, dampingFraction: 0.82), value: isFocused)
-            .focusEffectDisabled()
-    }
-}
 
 /// White-text transparent glass capsule button for the whole TV UI.
 struct TVGlassButtonStyle: ButtonStyle {
@@ -367,28 +325,11 @@ private struct TVGlassButtonLabel: View {
             .foregroundStyle(Color.white)
             .padding(.horizontal, 22)
             .frame(height: 54)
+            .background(Color(hex: 0x171320).opacity(prominent ? 0.72 : 0.62), in: Capsule(style: .continuous))
             .background(.ultraThinMaterial, in: Capsule(style: .continuous))
-            .background(
-                LinearGradient(
-                    colors: [
-                        Color.white.opacity(isFocused ? 0.18 : 0.06),
-                        Color.white.opacity(0.02),
-                        (prominent ? Color.thAccent : Color.white).opacity(isFocused ? 0.16 : (prominent ? 0.08 : 0.015))
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                in: Capsule(style: .continuous)
-            )
             .overlay(
                 Capsule(style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.white.opacity(isFocused ? 0.16 : 0.05), .clear],
-                            startPoint: .top,
-                            endPoint: .center
-                        )
-                    )
+                    .fill(prominent ? Color.thAccent.opacity(0.16) : Color.clear)
                     .allowsHitTesting(false)
             )
             .overlay(
@@ -397,18 +338,17 @@ private struct TVGlassButtonLabel: View {
                         LinearGradient(
                             colors: [
                                 Color.white.opacity(isFocused ? 0.95 : 0.24),
-                                Color.white.opacity(isFocused ? 0.36 : 0.06)
+                                Color.white.opacity(isFocused ? 0.38 : 0.06)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: isFocused ? 2 : 0.8
+                        lineWidth: isFocused ? 2.5 : 0.8
                     )
                     .allowsHitTesting(false)
             )
-            .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 4)
-            .shadow(color: isFocused ? Color.white.opacity(0.18) : .clear, radius: isFocused ? 18 : 0, x: 0, y: 8)
-            .scaleEffect(isFocused ? 1.06 : (configuration.isPressed ? 0.97 : 1))
+            .shadow(color: .black.opacity(isFocused ? 0.34 : 0.18), radius: isFocused ? 16 : 6, x: 0, y: isFocused ? 8 : 4)
+            .scaleEffect(isFocused ? 1.05 : (configuration.isPressed ? 0.97 : 1))
             .opacity(configuration.isPressed ? 0.86 : 1)
             .animation(.interactiveSpring(response: 0.26, dampingFraction: 0.80), value: isFocused)
             .focusEffectDisabled()
@@ -475,7 +415,7 @@ private struct TVCircleButtonBody: View {
                 Circle()
                     .strokeBorder(
                         LinearGradient(
-                            colors: [Color.white.opacity(isFocused ? 0.95 : 0), Color.white.opacity(isFocused ? 0.35 : 0)],
+                            colors: [Color.white.opacity(isFocused ? 0.95 : 0), Color.white.opacity(isFocused ? 0.38 : 0)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
@@ -483,20 +423,13 @@ private struct TVCircleButtonBody: View {
                     )
                     .allowsHitTesting(false)
             )
-            .shadow(color: isFocused ? Color.white.opacity(0.20) : .clear, radius: isFocused ? 16 : 0, x: 0, y: 8)
-            .shadow(color: isFocused ? Color.thAccent.opacity(0.12) : .clear, radius: isFocused ? 12 : 0)
+            .shadow(color: .black.opacity(isFocused ? 0.34 : 0.20), radius: isFocused ? 14 : 8, x: 0, y: isFocused ? 8 : 5)
             .animation(.interactiveSpring(response: 0.28, dampingFraction: 0.82), value: isFocused)
             .focusEffectDisabled()
     }
 }
 
-extension View {
-    func tvFocusLift(radius: CGFloat = 20, scale: CGFloat = 1.045) -> some View {
-        modifier(TVFocusLift(radius: radius, scale: scale))
-    }
-}
-
-/// Card button focus style for custom glass tiles/cards. The focus ring, scale and shadow belong to the
+/// Card button focus style for custom glass tiles/cards. The focus ring, scale and dark shadow belong to the
 /// button's own style so they animate reliably without the system's opaque white focus plate.
 struct TVCardButtonStyle: ButtonStyle {
     var radius: CGFloat = 22
@@ -522,7 +455,7 @@ private struct TVCardButtonBody: View {
                         LinearGradient(
                             colors: [
                                 Color.white.opacity(isFocused ? 0.95 : 0),
-                                Color.white.opacity(isFocused ? 0.35 : 0)
+                                Color.white.opacity(isFocused ? 0.38 : 0)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
@@ -531,9 +464,7 @@ private struct TVCardButtonBody: View {
                     )
                     .allowsHitTesting(false)
             )
-            .shadow(color: .black.opacity(0.25), radius: 10, x: 0, y: 6)
-            .shadow(color: isFocused ? Color.white.opacity(0.18) : .clear, radius: isFocused ? 18 : 0, x: 0, y: 8)
-            .shadow(color: isFocused ? Color.thAccent.opacity(0.10) : .clear, radius: isFocused ? 12 : 0)
+            .shadow(color: .black.opacity(isFocused ? 0.36 : 0.22), radius: isFocused ? 16 : 10, x: 0, y: isFocused ? 8 : 6)
             .animation(.interactiveSpring(response: 0.30, dampingFraction: 0.82), value: isFocused)
             .focusEffectDisabled()
     }

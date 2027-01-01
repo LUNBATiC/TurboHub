@@ -11,9 +11,33 @@ struct TVPosterWallView: View {
     @State private var editingEntry: TVPosterWallEntry?
     @State private var showClearCache = false
     @State private var collectionTarget: TVCollectionPickerTarget?
+    @State private var orderKeys: [String] = []
+    @FocusState private var focusedEntryKey: String?
 
     private var entries: [TVPosterWallEntry] {
-        app.tvMetadata.wallEntries.values.sorted { $0.lastSeenAt > $1.lastSeenAt }
+        let map = app.tvMetadata.wallEntries
+        if orderKeys.isEmpty {
+            return map.values.sorted { $0.lastSeenAt > $1.lastSeenAt }
+        }
+        return orderKeys.compactMap { map[$0] }
+    }
+
+    private func syncOrder() {
+        let map = app.tvMetadata.wallEntries
+        if orderKeys.isEmpty {
+            orderKeys = map.values.sorted { $0.lastSeenAt > $1.lastSeenAt }.map(\.key)
+            return
+        }
+        let existing = Set(map.keys)
+        orderKeys.removeAll { !existing.contains($0) }
+        let known = Set(orderKeys)
+        let additions = map.values
+            .filter { !known.contains($0.key) }
+            .sorted { $0.lastSeenAt > $1.lastSeenAt }
+            .map(\.key)
+        if !additions.isEmpty {
+            orderKeys.append(contentsOf: additions)
+        }
     }
 
     private var years: [String] {
@@ -63,38 +87,28 @@ struct TVPosterWallView: View {
                     } else {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 26, alignment: .top), count: columns), spacing: 30) {
                             ForEach(filtered) { entry in
-                                VStack(spacing: 10) {
+                                Button {
+                                    app.path.append(.detail(MediaRoute(siteKey: entry.siteKey, item: entry.item)))
+                                } label: {
+                                    wallCard(entry)
+                                }
+                                .buttonStyle(TVCardButtonStyle(radius: 22, scale: 1.03))
+                                .focusEffectDisabled()
+                                .focused($focusedEntryKey, equals: entry.key)
+                                .contextMenu {
                                     Button {
-                                        app.path.append(.detail(MediaRoute(siteKey: entry.siteKey, item: entry.item)))
+                                        editingEntry = entry
                                     } label: {
-                                        wallCard(entry)
+                                        Label("编辑海报", systemImage: "paintbrush.pointed")
                                     }
-                                    .buttonStyle(TVCardButtonStyle(radius: 20, scale: 1.03)).focusEffectDisabled()
-                                    HStack(spacing: 10) {
-                                        Button {
-                                            editingEntry = entry
-                                        } label: {
-                                            Label("编辑海报", systemImage: "paintbrush.pointed")
-                                                .font(.system(size: 15, weight: .semibold))
-                                        }
-                                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
-                                        Button {
-                                            if let target = collectionTarget(for: entry) {
-                                                collectionTarget = target
-                                            } else {
-                                                app.showBanner("当前没有可用的媒体库，无法加入片单", kind: .info)
-                                            }
-                                        } label: {
-                                            Label("加入片单", systemImage: "text.badge.plus")
-                                                .font(.system(size: 15, weight: .semibold))
-                                        }
-                                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
-                                        Spacer(minLength: 0)
-                                        if app.tvMetadata.hasMatch(siteKey: entry.siteKey, itemID: entry.item.id) {
-                                            InfoBadge(text: app.tvMetadata.isCustomized(siteKey: entry.siteKey, itemID: entry.item.id) ? "自定义" : "TMDB", color: app.tvMetadata.isCustomized(siteKey: entry.siteKey, itemID: entry.item.id) ? .thAccent : .thGreen)
+                                    Button {
+                                        if let target = collectionTarget(for: entry) {
+                                            collectionTarget = target
                                         } else {
-                                            InfoBadge(text: "站点", color: .thSecondary)
+                                            app.showBanner("当前没有可用的媒体库，无法加入片单", kind: .info)
                                         }
+                                    } label: {
+                                        Label("加入片单", systemImage: "text.badge.plus")
                                     }
                                 }
                             }
@@ -107,6 +121,8 @@ struct TVPosterWallView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .task { syncOrder() }
+        .onChange(of: app.tvMetadata.wallEntries.count) { _, _ in syncOrder() }
         .sheet(item: $editingEntry) { entry in
             TVPosterEditorView(entry: entry)
                 .environment(app)
@@ -118,6 +134,7 @@ struct TVPosterWallView: View {
         .confirmationDialog("清除全部缓存？", isPresented: $showClearCache, titleVisibility: .visible) {
             Button("清除全部缓存", role: .destructive) {
                 app.tvMetadata.clearAllCaches()
+                orderKeys = []
                 app.showBanner("已清除全部海报缓存", kind: .info)
             }
             Button("取消", role: .cancel) { }
@@ -132,7 +149,7 @@ struct TVPosterWallView: View {
                 Text("海报墙")
                     .font(.system(size: 46, weight: .heavy))
                     .foregroundStyle(Color.thText)
-                Text("TMDB 海报会自动补齐并保存；站点列表与海报墙同步更新。按分类、年份和备注筛选，点海报进入详情，点“编辑海报”可自定义图片与匹配。")
+                Text("TMDB 海报会自动补齐并保存；站点列表与海报墙同步更新。按分类、年份和备注筛选，点按海报进入详情，长按海报可编辑海报或加入片单。")
                     .font(.system(size: 19))
                     .foregroundStyle(Color.thSecondary)
                     .lineLimit(2)
