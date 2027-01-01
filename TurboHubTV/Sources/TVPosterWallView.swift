@@ -7,7 +7,7 @@ struct TVPosterWallView: View {
     @State private var selectedYear = "全部年份"
     @State private var selectedCategory = "全部分类"
     @State private var selectedRemarks = "全部备注"
-    @State private var columns = 5
+    @State private var columns = 4
     @State private var editingEntry: TVPosterWallEntry?
     @State private var showClearCache = false
     @State private var collectionTarget: TVCollectionPickerTarget?
@@ -61,7 +61,7 @@ struct TVPosterWallView: View {
                             .foregroundStyle(Color.thSecondary)
                             .frame(maxWidth: .infinity, minHeight: 260)
                     } else {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 22, alignment: .top), count: columns), spacing: 26) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 26, alignment: .top), count: columns), spacing: 30) {
                             ForEach(filtered) { entry in
                                 VStack(spacing: 10) {
                                     Button {
@@ -69,7 +69,7 @@ struct TVPosterWallView: View {
                                     } label: {
                                         wallCard(entry)
                                     }
-                                    .buttonStyle(.card)
+                                    .buttonStyle(TVCardButtonStyle(radius: 20, scale: 1.03)).focusEffectDisabled()
                                     HStack(spacing: 10) {
                                         Button {
                                             editingEntry = entry
@@ -77,7 +77,7 @@ struct TVPosterWallView: View {
                                             Label("编辑海报", systemImage: "paintbrush.pointed")
                                                 .font(.system(size: 15, weight: .semibold))
                                         }
-                                        .buttonStyle(TVGlassButtonStyle())
+                                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                                         Button {
                                             if let target = collectionTarget(for: entry) {
                                                 collectionTarget = target
@@ -88,7 +88,7 @@ struct TVPosterWallView: View {
                                             Label("加入片单", systemImage: "text.badge.plus")
                                                 .font(.system(size: 15, weight: .semibold))
                                         }
-                                        .buttonStyle(TVGlassButtonStyle())
+                                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                                         Spacer(minLength: 0)
                                         if app.tvMetadata.hasMatch(siteKey: entry.siteKey, itemID: entry.item.id) {
                                             InfoBadge(text: app.tvMetadata.isCustomized(siteKey: entry.siteKey, itemID: entry.item.id) ? "自定义" : "TMDB", color: app.tvMetadata.isCustomized(siteKey: entry.siteKey, itemID: entry.item.id) ? .thAccent : .thGreen)
@@ -139,13 +139,13 @@ struct TVPosterWallView: View {
             }
             Spacer(minLength: 24)
             Button { dismiss() } label: { Label("返回", systemImage: "chevron.left") }
-                .buttonStyle(TVGlassButtonStyle())
+                .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
             Button {
                 app.tvMetadata.refreshAll()
             } label: {
                 Label(app.tvMetadata.isSyncing ? "更新中 \(app.tvMetadata.syncDone)/\(app.tvMetadata.syncTotal)" : "刷新海报数据", systemImage: "arrow.clockwise")
             }
-            .buttonStyle(TVGlassButtonStyle(prominent: true))
+            .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
             .disabled(!TMDBService.hasAPIKey || app.tvMetadata.isSyncing)
             Menu {
                 Button("清除全部缓存", systemImage: "trash") { showClearCache = true }
@@ -155,7 +155,7 @@ struct TVPosterWallView: View {
                     }
                 }
             } label: { Label("视图", systemImage: "slider.horizontal.3") }
-                .buttonStyle(TVGlassButtonStyle())
+                .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
         }
     }
 
@@ -171,15 +171,15 @@ struct TVPosterWallView: View {
             Menu {
                 ForEach(categories, id: \.self) { category in Button(category) { selectedCategory = category } }
             } label: { Label(selectedCategory, systemImage: "square.grid.2x2") }
-                .buttonStyle(TVGlassButtonStyle())
+                .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
             Menu {
                 ForEach(years, id: \.self) { year in Button(year) { selectedYear = year } }
             } label: { Label(selectedYear, systemImage: "calendar") }
-                .buttonStyle(TVGlassButtonStyle())
+                .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
             Menu {
                 ForEach(remarksList, id: \.self) { remark in Button(remark) { selectedRemarks = remark } }
             } label: { Label(selectedRemarks, systemImage: "tag") }
-                .buttonStyle(TVGlassButtonStyle())
+                .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
             Spacer()
             Text("\(filtered.count) / \(entries.count) 部 · \(app.tvMetadata.cachedCount) 部已匹配 · \(app.tvMetadata.overriddenCount) 部自定义")
                 .font(.system(size: 16, weight: .medium))
@@ -218,20 +218,17 @@ struct TVPosterWallView: View {
                 }
             }
             Text(title)
-                .font(.system(size: 18, weight: .bold))
+                .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Color.thText)
                 .lineLimit(2)
             Text([year, entry.siteName, entry.item.remarks].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Color.thSecondary)
                 .lineLimit(1)
         }
-        .padding(11)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .background(Color(hex: 0x1D1728).opacity(0.62), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .shadow(color: .black.opacity(0.24), radius: 12, x: 0, y: 8)
-        .tvFocusLift(radius: 20, scale: 1.03)
+        .tvGlassCard(radius: 22, tint: Color(hex: 0x1D1728), tintOpacity: 0.45)
     }
 
     private var emptyState: some View {
@@ -250,7 +247,7 @@ struct TVPosterWallView: View {
         }
         .frame(maxWidth: .infinity, minHeight: 420)
         .padding(30)
-        .glassCard(radius: 28)
+        .tvGlassCard(radius: 28)
     }
 
     private func collectionTarget(for entry: TVPosterWallEntry) -> TVCollectionPickerTarget? {
@@ -291,7 +288,7 @@ struct TVPosterEditorView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .settings).ignoresSafeArea()
+            TVAmbientBackground(style: .settings).ignoresSafeArea()
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack {
@@ -304,7 +301,7 @@ struct TVPosterEditorView: View {
                                 .foregroundStyle(Color.thSecondary)
                         }
                         Spacer()
-                        Button("关闭") { dismiss() }.buttonStyle(TVGlassButtonStyle())
+                        Button("关闭") { dismiss() }.buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                     }
                     if let message {
                         Text(message).font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.thGreen)
@@ -361,7 +358,7 @@ struct TVPosterEditorView: View {
                                                     .frame(width: 108, height: 154)
                                                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                             }
-                                            .buttonStyle(.card)
+                                            .buttonStyle(TVCardButtonStyle(radius: 12, scale: 1.04)).focusEffectDisabled()
                                         }
                                     }
                                     .padding(.vertical, 6)
@@ -384,7 +381,7 @@ struct TVPosterEditorView: View {
                                                     .frame(width: 220, height: 124)
                                                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                             }
-                                            .buttonStyle(.card)
+                                            .buttonStyle(TVCardButtonStyle(radius: 12, scale: 1.04)).focusEffectDisabled()
                                         }
                                     }
                                     .padding(.vertical, 6)
@@ -397,11 +394,11 @@ struct TVPosterEditorView: View {
                             } label: {
                                 Label(currentSelection == nil ? "搜索并匹配 TMDB" : "更换 TMDB 匹配", systemImage: "magnifyingglass")
                             }
-                            .buttonStyle(TVGlassButtonStyle(prominent: true))
+                            .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                             Button {
                                 save()
                             } label: { Label("保存并更新海报墙", systemImage: "checkmark") }
-                                .buttonStyle(TVGlassButtonStyle())
+                                .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                             Button("清除自定义") {
                                 app.tvMetadata.clearOverride(siteKey: entry.siteKey, itemID: entry.item.id)
                                 posterURL = ""
@@ -410,16 +407,16 @@ struct TVPosterEditorView: View {
                                 overview = ""
                                 message = "已恢复 TMDB / 站点数据"
                             }
-                            .buttonStyle(TVGlassButtonStyle())
+                            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                             Button {
                                 app.tvMetadata.refresh(item: entry.item, siteKey: entry.siteKey)
                                 loading = true
                             } label: { Label("强制更新 TMDB", systemImage: "arrow.clockwise") }
-                                .buttonStyle(TVGlassButtonStyle())
+                                .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         }
                     }
                     .padding(24)
-                    .glassCard(radius: 26)
+                    .tvGlassCard(radius: 26)
                 }
                 .padding(.horizontal, 40)
                 .padding(.vertical, 34)
@@ -513,7 +510,7 @@ struct TVTMDBSearchSheet: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .settings).ignoresSafeArea()
+            TVAmbientBackground(style: .settings).ignoresSafeArea()
             VStack(alignment: .leading, spacing: 20) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
@@ -525,7 +522,7 @@ struct TVTMDBSearchSheet: View {
                             .foregroundStyle(Color.thSecondary)
                     }
                     Spacer()
-                    Button("关闭") { dismiss() }.buttonStyle(TVGlassButtonStyle())
+                    Button("关闭") { dismiss() }.buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                 }
                 HStack(spacing: 12) {
                     TextField("输入片名重新搜索", text: $query)
@@ -536,13 +533,13 @@ struct TVTMDBSearchSheet: View {
                         .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .onSubmit { Task { await search() } }
                     Button("搜索") { Task { await search() } }
-                        .buttonStyle(TVGlassButtonStyle(prominent: true))
+                        .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                         .disabled(isSearching || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Button("恢复自动匹配") {
                         onSelect(nil)
                         dismiss()
                     }
-                    .buttonStyle(TVGlassButtonStyle())
+                    .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                 }
                 if let message {
                     Text(message)
@@ -597,9 +594,9 @@ struct TVTMDBSearchSheet: View {
                                     }
                                     .padding(16)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .glassCard(radius: 20)
+                                    .tvGlassCard(radius: 20)
                                 }
-                                .buttonStyle(.card)
+                                .buttonStyle(TVCardButtonStyle(radius: 20, scale: 1.02)).focusEffectDisabled()
                             }
                         }
                         .padding(.bottom, 30)

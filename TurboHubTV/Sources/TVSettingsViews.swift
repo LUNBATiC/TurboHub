@@ -8,7 +8,7 @@ struct TVSettingsView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .settings)
+            TVAmbientBackground(style: .settings)
                 .ignoresSafeArea()
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 24) {
@@ -18,7 +18,7 @@ struct TVSettingsView: View {
                         } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         Spacer()
                     }
                     VStack(alignment: .leading, spacing: 6) {
@@ -113,10 +113,10 @@ struct TVSettingsView: View {
             }
             .padding(22)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassCard(radius: 26, tint: Color(hex: 0x231C30), tintOpacity: 0.62)
+            .tvGlassCard(radius: 26, tint: Color(hex: 0x231C30), tintOpacity: 0.62)
             .tvFocusLift(radius: 26, scale: 1.025)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).focusEffectDisabled()
     }
 }
 
@@ -131,7 +131,7 @@ struct TVSourcesView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .settings)
+            TVAmbientBackground(style: .settings)
                 .ignoresSafeArea()
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 22) {
@@ -139,7 +139,7 @@ struct TVSourcesView: View {
                         Button { dismiss() } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         Spacer()
                         Button {
                             companion.refreshPairingAddress()
@@ -147,7 +147,7 @@ struct TVSourcesView: View {
                         } label: {
                             Label("手机扫码添加来源", systemImage: "qrcode")
                         }
-                        .buttonStyle(TVGlassButtonStyle(prominent: true))
+                        .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                     }
                     Text("媒体库与来源")
                         .font(.system(size: 44, weight: .bold))
@@ -167,7 +167,7 @@ struct TVSourcesView: View {
                                     .foregroundStyle(Color.thSecondary)
                                     .padding(30)
                                     .frame(maxWidth: .infinity)
-                                    .glassCard(radius: 24)
+                                    .tvGlassCard(radius: 24)
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -181,7 +181,7 @@ struct TVSourcesView: View {
                         }
                         .padding(22)
                         .frame(width: 360)
-                        .glassCard(radius: 26)
+                        .tvGlassCard(radius: 26)
                     }
                 }
                 .padding(.horizontal, 40)
@@ -230,13 +230,13 @@ struct TVSourcesView: View {
                     Button("设为当前") {
                         Task { await app.activateLibrary(id: library.id) }
                     }
-                    .buttonStyle(TVGlassButtonStyle(prominent: true))
+                    .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                 }
                 if active {
                     Button("刷新") {
                         Task { await app.refreshActiveLibrary() }
                     }
-                    .buttonStyle(TVGlassButtonStyle())
+                    .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                 }
                 Button(pendingDeleteID == library.id ? "再按一次确认删除" : "删除") {
                     if pendingDeleteID == library.id {
@@ -246,12 +246,12 @@ struct TVSourcesView: View {
                         pendingDeleteID = library.id
                     }
                 }
-                .buttonStyle(TVGlassButtonStyle())
+                .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
             }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(radius: 22)
+        .tvGlassCard(radius: 22)
     }
 }
 
@@ -276,7 +276,7 @@ struct TVCloudAccountsView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .settings)
+            TVAmbientBackground(style: .settings)
                 .ignoresSafeArea()
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
@@ -284,21 +284,21 @@ struct TVCloudAccountsView: View {
                         Button { dismiss() } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         Spacer()
                         Button {
                             Task { await reload() }
                         } label: {
                             Label("刷新状态", systemImage: "arrow.clockwise")
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         Button {
                             companion.refreshPairingAddress()
                             showPairing = true
                         } label: {
                             Label("手机填写 Cookie", systemImage: "qrcode")
                         }
-                        .buttonStyle(TVGlassButtonStyle(prominent: true))
+                        .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                     }
                     Text("网盘账号")
                         .font(.system(size: 44, weight: .bold))
@@ -315,7 +315,7 @@ struct TVCloudAccountsView: View {
                             .foregroundStyle(Color.thSecondary)
                             .padding(26)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .glassCard(radius: 24)
+                            .tvGlassCard(radius: 24)
                     } else if isLoading, credentials == nil {
                         TVSpinnerRow(text: "正在读取网盘登录状态…")
                     } else if let errorMessage, credentials == nil {
@@ -337,7 +337,7 @@ struct TVCloudAccountsView: View {
                         }
                         .padding(24)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .glassCard(radius: 24)
+                        .tvGlassCard(radius: 24)
                     } else if let credentials {
                         Text("已登录 \(configuredCount) / \(TVCloudProvider.allCases.count) 个主要网盘")
                             .font(.system(size: 19, weight: .semibold))
@@ -398,7 +398,7 @@ struct TVCloudAccountsView: View {
                         Button(pinned ? "取消固定" : "固定为登录源") {
                             app.setPinnedCloudLibrary(pinned ? nil : library.id)
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                     }
                     .padding(14)
                     .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -407,7 +407,7 @@ struct TVCloudAccountsView: View {
         }
         .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(radius: 24)
+        .tvGlassCard(radius: 24)
     }
 
     private func providerCard(_ provider: TVCloudProvider, data: JSONValue) -> some View {
@@ -437,19 +437,19 @@ struct TVCloudAccountsView: View {
                     Button(busyProvider == provider ? "正在获取…" : "在电视上显示二维码") {
                         Task { await startLogin(provider, qrProvider: qrProvider) }
                     }
-                    .buttonStyle(TVGlassButtonStyle(prominent: true))
+                    .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                     .disabled(busyProvider != nil)
                 }
                 Button("手机填写") {
                     companion.refreshPairingAddress()
                     showPairing = true
                 }
-                .buttonStyle(TVGlassButtonStyle())
+                .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
             }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(radius: 22)
+        .tvGlassCard(radius: 22)
     }
 
     @MainActor
@@ -499,7 +499,7 @@ struct TVMetadataSettingsView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .settings)
+            TVAmbientBackground(style: .settings)
                 .ignoresSafeArea()
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 22) {
@@ -507,7 +507,7 @@ struct TVMetadataSettingsView: View {
                         Button { dismiss() } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         Spacer()
                         Button {
                             companion.refreshPairingAddress()
@@ -515,7 +515,7 @@ struct TVMetadataSettingsView: View {
                         } label: {
                             Label("用手机填写 TMDB Key", systemImage: "qrcode")
                         }
-                        .buttonStyle(TVGlassButtonStyle(prominent: true))
+                        .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                     }
                     Text("影片元数据")
                         .font(.system(size: 44, weight: .bold))
@@ -542,7 +542,7 @@ struct TVMetadataSettingsView: View {
                                 TMDBKeyStore.clear()
                                 app.showBanner("已清除本机 TMDB API Key", kind: .info)
                             }
-                            .buttonStyle(TVGlassButtonStyle())
+                            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         }
                         HStack(spacing: 14) {
                             Button {
@@ -550,14 +550,14 @@ struct TVMetadataSettingsView: View {
                             } label: {
                                 Label("打开海报墙", systemImage: "rectangle.grid.3x2.fill")
                             }
-                            .buttonStyle(TVGlassButtonStyle(prominent: true))
+                            .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                             Button {
                                 app.tvMetadata.clearAllCaches()
                                 app.showBanner("已清除全部 TMDB 与海报墙缓存", kind: .info)
                             } label: {
                                 Label("清除全部缓存", systemImage: "trash")
                             }
-                            .buttonStyle(TVGlassButtonStyle())
+                            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         }
                         Text("已缓存 \(app.tvMetadata.cachedCount) 部 TMDB 资料 · 海报墙收录 \(app.tvMetadata.wallCount) 部 · 自定义 \(app.tvMetadata.overriddenCount) 部")
                             .font(.system(size: 17, weight: .medium))
@@ -565,7 +565,7 @@ struct TVMetadataSettingsView: View {
                     }
                     .padding(26)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .glassCard(radius: 26)
+                    .tvGlassCard(radius: 26)
                 }
                 .padding(.horizontal, 40)
                 .padding(.vertical, 34)
@@ -586,7 +586,7 @@ struct TVExternalPlayersView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .settings)
+            TVAmbientBackground(style: .settings)
                 .ignoresSafeArea()
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
@@ -594,7 +594,7 @@ struct TVExternalPlayersView: View {
                         Button { dismiss() } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         Spacer()
                     }
                     Text("外部播放器")
@@ -632,7 +632,7 @@ struct TVExternalPlayersView: View {
                             }
                             .padding(22)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .glassCard(radius: 22)
+                            .tvGlassCard(radius: 22)
                         }
                     }
                 }
@@ -652,7 +652,7 @@ struct TVDiagnosticsView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .plain)
+            TVAmbientBackground(style: .plain)
                 .ignoresSafeArea()
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
@@ -660,12 +660,12 @@ struct TVDiagnosticsView: View {
                         Button { dismiss() } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         Spacer()
                         Button("清空日志") {
                             app.clearDiagnostics()
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                     }
                     Text("诊断日志")
                         .font(.system(size: 44, weight: .bold))
@@ -676,7 +676,7 @@ struct TVDiagnosticsView: View {
                             .foregroundStyle(Color.thSecondary)
                             .padding(26)
                             .frame(maxWidth: .infinity)
-                            .glassCard(radius: 22)
+                            .tvGlassCard(radius: 22)
                     } else {
                         VStack(alignment: .leading, spacing: 12) {
                             ForEach(app.diagnostics.prefix(100)) { event in
@@ -696,7 +696,7 @@ struct TVDiagnosticsView: View {
                                 }
                                 .padding(16)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .glassCard(radius: 16)
+                                .tvGlassCard(radius: 16)
                             }
                         }
                     }
@@ -740,7 +740,7 @@ struct TVHistoryView: View {
                         Button { dismiss() } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         Spacer()
                     }
                     VStack(alignment: .leading, spacing: 5) {
@@ -786,7 +786,7 @@ struct TVHistoryView: View {
             }
             .font(.system(size: 21, weight: .semibold))
         }
-        .buttonStyle(TVGlassButtonStyle(prominent: tab == target))
+        .buttonStyle(TVGlassButtonStyle(prominent: tab == target)).focusEffectDisabled()
     }
 
     @ViewBuilder
@@ -839,7 +839,7 @@ struct TVHistoryView: View {
         }
         .padding(30)
         .frame(maxWidth: .infinity)
-        .glassCard(radius: 24)
+        .tvGlassCard(radius: 24)
     }
 
     private func historyRow(_ entry: PlaybackHistoryEntry) -> some View {
@@ -870,15 +870,15 @@ struct TVHistoryView: View {
                 }
                 .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .glassCard(radius: 20, tint: Color(hex: 0x211A2E), tintOpacity: 0.62)
+                .tvGlassCard(radius: 20, tint: Color(hex: 0x211A2E), tintOpacity: 0.62)
                 .tvFocusLift(radius: 20, scale: 1.02)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).focusEffectDisabled()
 
             Button("清空") {
                 app.removeHistoryEntry(id: entry.id)
             }
-            .buttonStyle(TVGlassButtonStyle())
+            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
         }
     }
 
@@ -920,19 +920,19 @@ struct TVHistoryView: View {
                 }
                 .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .glassCard(radius: 20, tint: Color(hex: 0x211A2E), tintOpacity: 0.62)
+                .tvGlassCard(radius: 20, tint: Color(hex: 0x211A2E), tintOpacity: 0.62)
                 .tvFocusLift(radius: 20, scale: 1.02)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).focusEffectDisabled()
 
             Button("取消收藏") {
                 app.removeFavorite(id: favorite.id)
             }
-            .buttonStyle(TVGlassButtonStyle())
+            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
             Button("加入片单") {
                 collectionTarget = collectionTarget(for: favorite)
             }
-            .buttonStyle(TVGlassButtonStyle())
+            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
         }
     }
 
@@ -985,7 +985,7 @@ struct TVAboutView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .settings)
+            TVAmbientBackground(style: .settings)
                 .ignoresSafeArea()
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
@@ -993,7 +993,7 @@ struct TVAboutView: View {
                         Button { dismiss() } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         Spacer()
                     }
                     Text("关于 TurboHub")
@@ -1021,7 +1021,7 @@ struct TVAboutView: View {
                     }
                     .padding(26)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .glassCard(radius: 26)
+                    .tvGlassCard(radius: 26)
                 }
                 .padding(.horizontal, 40)
                 .padding(.vertical, 34)

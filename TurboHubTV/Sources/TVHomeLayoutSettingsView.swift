@@ -6,7 +6,7 @@ struct TVHomeLayoutSettingsView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .settings)
+            TVAmbientBackground(style: .settings)
                 .ignoresSafeArea()
 
             ScrollView(.vertical, showsIndicators: false) {
@@ -15,7 +15,7 @@ struct TVHomeLayoutSettingsView: View {
                         Button { dismiss() } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         Spacer()
                     }
 
@@ -39,7 +39,7 @@ struct TVHomeLayoutSettingsView: View {
                         Spacer()
                     }
                     .padding(22)
-                    .glassCard(radius: 24, tint: Color(hex: 0x261C14), tintOpacity: 0.62)
+                    .tvGlassCard(radius: 24, tint: Color(hex: 0x261C14), tintOpacity: 0.62)
 
                     VStack(spacing: 16) {
                         ForEach(Array(app.homeLayout.enumerated()), id: \.element.id) { index, preference in
@@ -54,7 +54,7 @@ struct TVHomeLayoutSettingsView: View {
                         } label: {
                             Label("恢复默认", systemImage: "arrow.counterclockwise")
                         }
-                        .buttonStyle(TVGlassButtonStyle(prominent: true))
+                        .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                         Spacer()
                     }
 
@@ -121,7 +121,7 @@ struct TVHomeLayoutSettingsView: View {
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 16)
-        .glassCard(radius: 24, tint: Color(hex: 0x1A1722), tintOpacity: 0.66)
+        .tvGlassCard(radius: 24, tint: Color(hex: 0x1A1722), tintOpacity: 0.66)
         .opacity(preference.visible ? 1 : 0.78)
     }
 
@@ -132,14 +132,13 @@ struct TVHomeLayoutSettingsView: View {
                 .foregroundStyle(enabled ? Color.white : Color.white.opacity(0.25))
                 .frame(width: 62, height: 56)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .background(Color(hex: 0x241C32).opacity(0.55), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8)
+                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8)
                 )
         }
-        .buttonStyle(.plain)
-        .tvFocusLift(radius: 16, scale: 1.05)
+        .buttonStyle(TVCardButtonStyle(radius: 16, scale: 1.05)).focusEffectDisabled()
         .disabled(!enabled)
     }
 }

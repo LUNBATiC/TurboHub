@@ -51,7 +51,7 @@ struct TVFavoritePickerView: View {
                         }
                         Spacer()
                         Button("完成") { dismiss() }
-                            .buttonStyle(TVGlassButtonStyle())
+                            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                     }
 
                     favoriteTile(
@@ -85,8 +85,7 @@ struct TVFavoritePickerView: View {
                                                         in: Capsule(style: .continuous)
                                                     )
                                             }
-                                            .buttonStyle(.plain)
-                                            .tvFocusLift(radius: 24, scale: 1.04)
+                                            .buttonStyle(TVCardButtonStyle(radius: 24, scale: 1.04)).focusEffectDisabled()
                                         }
                                     }
                                     .padding(.vertical, 4)
@@ -152,10 +151,10 @@ struct TVFavoritePickerView: View {
             }
             .padding(22)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassCard(radius: 24, tint: Color(hex: 0x2A2038), tintOpacity: 0.62)
+            .tvGlassCard(radius: 24, tint: Color(hex: 0x2A2038), tintOpacity: 0.62)
             .tvFocusLift(radius: 24, scale: 1.03)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).focusEffectDisabled()
     }
 
     private func episodeButton(line: PlayLine, episode: Episode, index: Int) -> some View {
@@ -200,8 +199,7 @@ struct TVFavoritePickerView: View {
                     .strokeBorder(Color.white.opacity(favorited ? 0.65 : 0.10), lineWidth: favorited ? 1.4 : 0.7)
             )
         }
-        .buttonStyle(.plain)
-        .tvFocusLift(radius: 18, scale: 1.035)
+        .buttonStyle(TVCardButtonStyle(radius: 18, scale: 1.035)).focusEffectDisabled()
     }
 
     private func historyStatus(_ entry: PlaybackHistoryEntry) -> String {

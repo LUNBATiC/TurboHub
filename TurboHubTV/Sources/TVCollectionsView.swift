@@ -41,7 +41,7 @@ struct TVCollectionsView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .settings)
+            TVAmbientBackground(style: .settings)
                 .ignoresSafeArea()
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 22) {
@@ -49,14 +49,14 @@ struct TVCollectionsView: View {
                         Button { dismiss() } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         Spacer()
                         Button {
                             showEditor = true
                         } label: {
                             Label("新建片单", systemImage: "plus")
                         }
-                        .buttonStyle(TVGlassButtonStyle(prominent: true))
+                        .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         Text("我的片单")
@@ -108,11 +108,11 @@ struct TVCollectionsView: View {
             } label: {
                 Label("新建片单", systemImage: "plus")
             }
-            .buttonStyle(TVGlassButtonStyle(prominent: true))
+            .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
         }
         .padding(34)
         .frame(maxWidth: .infinity)
-        .glassCard(radius: 26)
+        .tvGlassCard(radius: 26)
     }
 
     private func collectionCard(_ collection: MediaCollection) -> some View {
@@ -146,15 +146,19 @@ struct TVCollectionsView: View {
                 .padding(.vertical, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(Color(hex: 0x1A1722))
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .background(
+                LinearGradient(colors: [Color.white.opacity(0.10), Color.white.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                in: RoundedRectangle(cornerRadius: 26, style: .continuous)
+            )
             .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.9)
+                    .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.36), Color.white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
             )
+            .shadow(color: .black.opacity(0.22), radius: 18, x: 0, y: 10)
         }
-        .buttonStyle(.plain)
-        .tvFocusLift(radius: 26, scale: 1.03)
+        .buttonStyle(TVCardButtonStyle(radius: 26, scale: 1.03)).focusEffectDisabled()
     }
 
     @ViewBuilder
@@ -205,20 +209,20 @@ struct TVCollectionDetailView: View {
                             Button { dismiss() } label: {
                                 Label("返回", systemImage: "chevron.left")
                             }
-                            .buttonStyle(TVGlassButtonStyle())
+                            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                             Spacer()
                             Button {
                                 showEditor = true
                             } label: {
                                 Label("编辑片单", systemImage: "pencil")
                             }
-                            .buttonStyle(TVGlassButtonStyle())
+                            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                             Button {
                                 showDeleteConfirm = true
                             } label: {
                                 Label("删除片单", systemImage: "trash")
                             }
-                            .buttonStyle(TVGlassButtonStyle())
+                            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         }
 
                         hero(collection)
@@ -294,13 +298,13 @@ struct TVCollectionDetailView: View {
                     .blur(radius: 16)
                     .scaleEffect(1.08)
                     .opacity(0.78)
-                    .environment(\.posterOrigin, collection?.items.first?.posterOrigin ?? app.session?.posterOrigin)
+                    .environment(\.posterOrigin, collection.items.first?.posterOrigin ?? app.session?.posterOrigin)
             } else {
                 LinearGradient(colors: [Color(hex: 0x3A2A4A), Color(hex: 0x1B1624)], startPoint: .topLeading, endPoint: .bottomTrailing)
                     .frame(height: 360)
             }
             LinearGradient(
-                colors: [Color.black.opacity(0.16), Color(hex: 0x0D0B12).opacity(0.60), Color(hex: 0x0D0B12).opacity(0.96)],
+                colors: [Color.black.opacity(0.10), Color(hex: 0x0D0B12).opacity(0.42), Color(hex: 0x0D0B12).opacity(0.82)],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -332,8 +336,12 @@ struct TVCollectionDetailView: View {
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.9)
+                .strokeBorder(
+                    LinearGradient(colors: [Color.white.opacity(0.36), Color.white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 1
+                )
         )
+        .shadow(color: .black.opacity(0.24), radius: 20, x: 0, y: 10)
     }
 
     private var emptyItemsCard: some View {
@@ -352,7 +360,7 @@ struct TVCollectionDetailView: View {
         }
         .padding(34)
         .frame(maxWidth: .infinity)
-        .glassCard(radius: 26)
+        .tvGlassCard(radius: 26)
     }
 
     private func collectionItemCard(_ entry: MediaCollectionItem) -> some View {
@@ -363,13 +371,13 @@ struct TVCollectionDetailView: View {
                 TVPosterCard(item: entry.mediaItem, siteKey: entry.siteKey)
                     .environment(\.posterOrigin, entry.posterOrigin ?? app.session?.posterOrigin)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).focusEffectDisabled()
 
             HStack {
                 Button("移除") {
                     app.removeCollectionItem(collectionID: collectionID, entryID: entry.id)
                 }
-                .buttonStyle(TVGlassButtonStyle())
+                .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                 Spacer(minLength: 0)
             }
         }
@@ -402,7 +410,7 @@ struct TVCollectionEditorView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .settings)
+            TVAmbientBackground(style: .settings)
                 .ignoresSafeArea()
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 22) {
@@ -412,7 +420,7 @@ struct TVCollectionEditorView: View {
                             .foregroundStyle(Color.thText)
                         Spacer()
                         Button("关闭") { dismiss() }
-                            .buttonStyle(TVGlassButtonStyle())
+                            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                     }
 
                     VStack(alignment: .leading, spacing: 18) {
@@ -448,8 +456,7 @@ struct TVCollectionEditorView: View {
                                                     .strokeBorder(icon == emoji ? Color.thAccent.opacity(0.85) : Color.white.opacity(0.08), lineWidth: 0.8)
                                             )
                                     }
-                                    .buttonStyle(.plain)
-                                    .tvFocusLift(radius: 16, scale: 1.05)
+                                    .buttonStyle(TVCardButtonStyle(radius: 16, scale: 1.05)).focusEffectDisabled()
                                 }
                             }
                             .padding(.vertical, 4)
@@ -463,7 +470,7 @@ struct TVCollectionEditorView: View {
                             .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
                     .padding(24)
-                    .glassCard(radius: 26)
+                    .tvGlassCard(radius: 26)
 
                     HStack(spacing: 14) {
                         Button {
@@ -476,7 +483,7 @@ struct TVCollectionEditorView: View {
                         } label: {
                             Label(editing == nil ? "创建片单" : "保存修改", systemImage: "checkmark")
                         }
-                        .buttonStyle(TVGlassButtonStyle(prominent: true))
+                        .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                         .disabled(trimmedName.isEmpty)
                         .opacity(trimmedName.isEmpty ? 0.5 : 1)
                         Spacer()
@@ -505,7 +512,7 @@ struct TVCollectionPickerView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .settings)
+            TVAmbientBackground(style: .settings)
                 .ignoresSafeArea()
             VStack(alignment: .leading, spacing: 20) {
                 HStack(alignment: .top) {
@@ -520,7 +527,7 @@ struct TVCollectionPickerView: View {
                     }
                     Spacer()
                     Button("完成") { dismiss() }
-                        .buttonStyle(TVGlassButtonStyle(prominent: true))
+                        .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                 }
 
                 if app.collections.isEmpty {
@@ -544,10 +551,10 @@ struct TVCollectionPickerView: View {
                         } label: {
                             Label("去我的片单", systemImage: "rectangle.stack")
                         }
-                        .buttonStyle(TVGlassButtonStyle(prominent: true))
+                        .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                     }
                     .frame(maxWidth: .infinity, minHeight: 360)
-                    .glassCard(radius: 26)
+                    .tvGlassCard(radius: 26)
                 } else {
                     ScrollView(.vertical, showsIndicators: false) {
                         LazyVGrid(columns: twoColumns, spacing: 18) {
@@ -612,14 +619,13 @@ struct TVCollectionPickerView: View {
             }
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassCard(radius: 22, tint: Color(hex: 0x1A1824), tintOpacity: 0.66)
+            .tvGlassCard(radius: 22, tint: Color(hex: 0x1A1824), tintOpacity: 0.66)
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .strokeBorder(contains ? Color.thAccent.opacity(0.55) : Color.clear, lineWidth: 0.9)
                     .allowsHitTesting(false)
             )
         }
-        .buttonStyle(.plain)
-        .tvFocusLift(radius: 22, scale: 1.03)
+        .buttonStyle(TVCardButtonStyle(radius: 22, scale: 1.03)).focusEffectDisabled()
     }
 }

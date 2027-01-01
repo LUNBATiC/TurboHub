@@ -53,7 +53,7 @@ struct TVDetailView: View {
                         } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         Spacer()
                         if tmdbLoading {
                             ProgressView()
@@ -64,7 +64,7 @@ struct TVDetailView: View {
                         } label: {
                             Label("海报与 TMDB 资料", systemImage: "sparkles.tv.fill")
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         if app.tvMetadata.isCustomized(siteKey: route.siteKey, itemID: currentItem.id) {
                             InfoBadge(text: "自定义海报", color: .thAccent)
                         } else if tmdbDetails != nil {
@@ -145,96 +145,128 @@ struct TVDetailView: View {
     private func hero(detail: MediaDetail) -> some View {
         ZStack(alignment: .bottomLeading) {
             GeometryReader { geometry in
-                PosterImage(rawURL: heroBackdrop)
-                    .frame(width: geometry.size.width, height: 780)
-                    .clipped()
-                LinearGradient(
-                    stops: [
-                        .init(color: .black.opacity(0.20), location: 0.0),
-                        .init(color: .clear, location: 0.24),
-                        .init(color: Color(hex: 0x0E0B12).opacity(0.45), location: 0.58),
-                        .init(color: Color(hex: 0x0E0B12).opacity(0.96), location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-            .frame(height: 780)
-            .clipped()
-
-            VStack(alignment: .leading, spacing: 16) {
-                heroTitle
-
-                ratingsRow(tags: tagList(detail: detail))
-
-                Text(metadataLine)
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Color.thText.opacity(0.82))
-                    .lineLimit(2)
-
-                TVQualityChips(tokens: heroQualityTokens(detail: detail))
-
-                if let overview = synopsisText(detail: detail) {
-                    Text(overview)
-                        .font(.system(size: 21))
-                        .foregroundStyle(Color.thText.opacity(0.86))
-                        .lineSpacing(4)
-                        .lineLimit(4)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: 1050, alignment: .leading)
+                Group {
+                    if let backdrop = heroBackdrop {
+                        PosterImage(rawURL: backdrop)
+                            .frame(width: geometry.size.width, height: 520)
+                            .clipped()
+                            .blur(radius: 30)
+                            .scaleEffect(1.10)
+                            .opacity(0.50)
+                    } else {
+                        LinearGradient(colors: [Color(hex: 0x2E3154), Color(hex: 0x161322)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    }
                 }
+            }
+            .frame(height: 520)
 
-                HStack(spacing: 14) {
-                    if let line = currentLine, let resume = resumeEpisode(for: line) {
-                        let effectiveRoute = MediaRoute(siteKey: route.siteKey, item: currentItem)
-                        let canResume = app.resumePosition(for: effectiveRoute, line: line, episode: resume.episode) != nil
+            LinearGradient(
+                stops: [
+                    .init(color: .black.opacity(0.08), location: 0.0),
+                    .init(color: .clear, location: 0.28),
+                    .init(color: Color(hex: 0x0B0911).opacity(0.35), location: 0.60),
+                    .init(color: Color(hex: 0x0B0911).opacity(0.82), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            HStack(alignment: .bottom, spacing: 30) {
+                PosterImage(rawURL: heroPoster)
+                    .frame(width: 232, height: 332)
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.24), lineWidth: 0.9))
+                    .shadow(color: .black.opacity(0.46), radius: 22, x: 0, y: 12)
+
+                VStack(alignment: .leading, spacing: 11) {
+                    heroTitle
+
+                    ratingsRow(tags: tagList(detail: detail))
+
+                    Text(metadataLine)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(Color.thText.opacity(0.84))
+                        .lineLimit(2)
+
+                    TVQualityChips(tokens: heroQualityTokens(detail: detail))
+
+                    if let overview = synopsisText(detail: detail) {
+                        Text(overview)
+                            .font(.system(size: 19))
+                            .foregroundStyle(Color.thText.opacity(0.88))
+                            .lineSpacing(3)
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: 1020, alignment: .leading)
+                    }
+
+                    HStack(spacing: 12) {
+                        if let line = currentLine, let resume = resumeEpisode(for: line) {
+                            let effectiveRoute = MediaRoute(siteKey: route.siteKey, item: currentItem)
+                            let canResume = app.resumePosition(for: effectiveRoute, line: line, episode: resume.episode) != nil
+                            Button {
+                                presentPlayerChooser(TVEpisodePlaybackTarget(
+                                    line: line,
+                                    episode: resume.episode,
+                                    item: currentItem,
+                                    orderIndex: resume.orderIndex
+                                ))
+                            } label: {
+                                Label("\(canResume ? "续播" : "播放") \(EpisodeOrderResolver.info(for: resume.episode.name, index: resume.orderIndex).displayLabel)", systemImage: "play.fill")
+                                    .font(.system(size: 21, weight: .bold))
+                            }
+                            .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
+                        }
                         Button {
-                            presentPlayerChooser(TVEpisodePlaybackTarget(
-                                line: line,
-                                episode: resume.episode,
-                                item: currentItem,
-                                orderIndex: resume.orderIndex
-                            ))
+                            showFavoriteSheet = true
                         } label: {
-                            Label("\(canResume ? "续播" : "播放") \(EpisodeOrderResolver.info(for: resume.episode.name, index: resume.orderIndex).displayLabel)", systemImage: "play.fill")
-                                .font(.system(size: 23, weight: .bold))
+                            Label(hasAnyFavorite ? "已收藏" : "收藏", systemImage: hasAnyFavorite ? "bookmark.fill" : "bookmark")
+                                .font(.system(size: 19, weight: .semibold))
                         }
-                        .buttonStyle(TVGlassButtonStyle(prominent: true))
-                    }
-                    Button {
-                        showFavoriteSheet = true
-                    } label: {
-                        Label(hasAnyFavorite ? "已收藏" : "收藏", systemImage: hasAnyFavorite ? "bookmark.fill" : "bookmark")
-                            .font(.system(size: 20, weight: .semibold))
-                    }
-                    .buttonStyle(TVGlassButtonStyle())
-                    Button {
-                        if let target = collectionTargetForCurrentItem {
-                            collectionTarget = target
-                        } else {
-                            app.showBanner("当前没有可用的媒体库，无法加入片单", kind: .info)
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
+                        Button {
+                            if let target = collectionTargetForCurrentItem {
+                                collectionTarget = target
+                            } else {
+                                app.showBanner("当前没有可用的媒体库，无法加入片单", kind: .info)
+                            }
+                        } label: {
+                            Label("加入片单", systemImage: "text.badge.plus")
+                                .font(.system(size: 19, weight: .semibold))
                         }
-                    } label: {
-                        Label("加入片单", systemImage: "text.badge.plus")
-                            .font(.system(size: 20, weight: .semibold))
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
+                        Button {
+                            showPosterEditor = true
+                        } label: {
+                            Label("海报与 TMDB", systemImage: "sparkles.tv.fill")
+                                .font(.system(size: 19, weight: .semibold))
+                        }
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                     }
-                    .buttonStyle(TVGlassButtonStyle())
-                    Button {
-                        showPosterEditor = true
-                    } label: {
-                        Label("海报与 TMDB 资料", systemImage: "sparkles.tv.fill")
-                            .font(.system(size: 20, weight: .semibold))
-                    }
-                    .buttonStyle(TVGlassButtonStyle())
+                    .padding(.top, 2)
                 }
-                .padding(.top, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 44)
-            .padding(.bottom, 34)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 26)
         }
-        .frame(height: 780)
-        .padding(.horizontal, -40)
-        .padding(.top, -22)
+        .frame(height: 520)
+        .frame(maxWidth: .infinity)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.36), Color.white.opacity(0.08)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.1
+                )
+                .allowsHitTesting(false)
+        )
+        .shadow(color: .black.opacity(0.28), radius: 24, x: 0, y: 12)
     }
 
     private var heroTitle: some View {
@@ -251,11 +283,11 @@ struct TVDetailView: View {
                             .shadow(color: .black.opacity(0.55), radius: 12, x: 0, y: 4)
                     }
                 }
-                .frame(maxWidth: 560, maxHeight: 150, alignment: .leading)
+                .frame(maxWidth: 520, maxHeight: 132, alignment: .leading)
                 .shadow(color: .black.opacity(0.5), radius: 12, x: 0, y: 4)
             } else {
                 Text(displayTitle)
-                    .font(.system(size: 62, weight: .heavy))
+                    .font(.system(size: 50, weight: .heavy))
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.55), radius: 12, x: 0, y: 4)
                     .lineLimit(2)
@@ -301,7 +333,8 @@ struct TVDetailView: View {
 
     private func playerChooser(_ target: TVEpisodePlaybackTarget) -> some View {
         ZStack {
-            Color.black.opacity(0.64).ignoresSafeArea()
+            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
+            Color.black.opacity(0.28).ignoresSafeArea()
             VStack(spacing: 20) {
                 Text("选择播放器")
                     .font(.system(size: 36, weight: .bold))
@@ -329,11 +362,11 @@ struct TVDetailView: View {
                                     .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(installed ? Color.thGreen : Color.thTertiary)
                             }
-                            .frame(width: 200, height: 176)
-                            .glassCard(radius: 24, tint: Color(hex: 0x2A2038), tintOpacity: 0.72)
-                            .tvFocusLift(radius: 24, scale: 1.05)
+                            .frame(width: 236, height: 194)
+                            .tvGlassCard(radius: 26, tint: Color(hex: 0x2A2038), tintOpacity: 0.40)
+                            .tvFocusLift(radius: 26, scale: 1.05)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).focusEffectDisabled()
                         .disabled(isLaunching)
                     }
                 }
@@ -357,12 +390,12 @@ struct TVDetailView: View {
                     launchError = nil
                     launchStatus = nil
                 }
-                .buttonStyle(TVGlassButtonStyle())
+                .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                 .disabled(isLaunching)
             }
             .padding(34)
             .frame(maxWidth: 980)
-            .glassCard(radius: 32, tint: Color(hex: 0x1A1424), tintOpacity: 0.88)
+            .tvGlassCard(radius: 32, tint: Color(hex: 0x1A1424), tintOpacity: 0.88)
             .padding(40)
         }
         .onExitCommand {
@@ -415,7 +448,7 @@ struct TVDetailView: View {
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 10)
                             }
-                            .buttonStyle(TVGlassButtonStyle(prominent: selected))
+                            .buttonStyle(TVGlassButtonStyle(prominent: selected)).focusEffectDisabled()
                         }
                     }
                     .padding(.vertical, 4)
@@ -455,7 +488,7 @@ struct TVDetailView: View {
                         .font(.system(size: 20))
                         .foregroundStyle(Color.thSecondary)
                 } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 330), spacing: 20)], spacing: 22) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 290, maximum: 360), spacing: 24)], spacing: 26) {
                         ForEach(Array(episodes.enumerated()), id: \.element.id) { index, episode in
                             episodeCard(line: line, episode: episode, orderIndex: index)
                         }
@@ -485,7 +518,7 @@ struct TVDetailView: View {
             VStack(alignment: .leading, spacing: 10) {
                 ZStack(alignment: .bottomLeading) {
                     Color.clear
-                        .frame(height: 138)
+                        .frame(height: 160)
                         .frame(maxWidth: .infinity)
                         .background(
                             PosterImage(rawURL: thumbnail)
@@ -544,10 +577,10 @@ struct TVDetailView: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .background(Color(hex: 0x211A2E).opacity(0.56), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .tvGlassCard(radius: 22, tint: Color(hex: 0x211A2E), tintOpacity: 0.42)
+            .tvFocusLift(radius: 22, scale: 1.03)
         }
-        .buttonStyle(.card)
+        .buttonStyle(.plain).focusEffectDisabled()
     }
 
     // MARK: - Derived
@@ -684,7 +717,7 @@ struct TVDetailView: View {
             }
         }
         .padding(10)
-        .glassCard(radius: 20, tint: Color(hex: 0x2A2038), tintOpacity: 0.62)
+        .tvGlassCard(radius: 20, tint: Color(hex: 0x2A2038), tintOpacity: 0.62)
     }
 
     private var displayTitle: String {
@@ -1069,14 +1102,14 @@ struct TVEpisodePlaybackSheet: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .plain)
+            TVAmbientBackground(style: .plain)
                 .ignoresSafeArea()
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 22) {
                     HStack {
                         Button("关闭") { dismiss() }
-                            .buttonStyle(TVGlassButtonStyle())
+                            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         Spacer()
                     }
 
@@ -1106,7 +1139,7 @@ struct TVEpisodePlaybackSheet: View {
                         }
                         .padding(20)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .glassCard(radius: 22)
+                        .tvGlassCard(radius: 22)
                     }
 
                     playbackSection
@@ -1144,7 +1177,7 @@ struct TVEpisodePlaybackSheet: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(radius: 22)
+        .tvGlassCard(radius: 22)
     }
 
     private func infoRow(_ title: String, _ value: String) -> some View {
@@ -1204,7 +1237,7 @@ struct TVEpisodePlaybackSheet: View {
                     } label: {
                         Label("用手机打开源设置中心", systemImage: "qrcode")
                     }
-                    .buttonStyle(TVGlassButtonStyle(prominent: true))
+                    .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                 }
             case .ready:
                 if options.count > 1 {
@@ -1214,7 +1247,7 @@ struct TVEpisodePlaybackSheet: View {
                                 Button(option.name) {
                                     selectedOptionIndex = index
                                 }
-                                .buttonStyle(TVGlassButtonStyle(prominent: true))
+                                .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                                 .tint(selectedOptionIndex == index ? Color.thAccent : Color.white.opacity(0.12))
                                 .foregroundStyle(selectedOptionIndex == index ? Color(hex: 0x1D1408) : Color.thText)
                             }
@@ -1300,8 +1333,9 @@ struct TVEpisodePlaybackSheet: View {
             }
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .tvGlassCard(radius: 20, tint: Color(hex: 0x211A2E), tintOpacity: 0.42)
         }
-        .buttonStyle(.card)
+        .buttonStyle(TVCardButtonStyle(radius: 20, scale: 1.03)).focusEffectDisabled()
         .disabled(isLaunching)
     }
 

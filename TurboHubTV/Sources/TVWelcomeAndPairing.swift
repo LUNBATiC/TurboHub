@@ -6,7 +6,7 @@ struct TVWelcomeView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .connect)
+            TVAmbientBackground(style: .connect)
                 .ignoresSafeArea()
 
             HStack(alignment: .center, spacing: 70) {
@@ -44,7 +44,7 @@ struct TVWelcomeView: View {
                     TVPairingPanel(side: 360)
                 }
                 .padding(28)
-                .glassCard(radius: 30, tint: Color(hex: 0x19141F), tintOpacity: 0.86)
+                .tvGlassCard(radius: 30, tint: Color(hex: 0x19141F), tintOpacity: 0.86)
             }
             .padding(.horizontal, 86)
             .padding(.vertical, 56)
@@ -96,7 +96,7 @@ struct TVPairingPanel: View {
                 Button("重新获取配对地址") {
                     companion.refreshPairingAddress()
                 }
-                .buttonStyle(TVGlassButtonStyle(prominent: true))
+                .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
             } else {
                 ProgressView()
                     .tint(Color.thAccent)
@@ -116,7 +116,7 @@ struct TVPairingSheet: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .settings)
+            TVAmbientBackground(style: .settings)
                 .ignoresSafeArea()
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 22) {
@@ -133,7 +133,7 @@ struct TVPairingSheet: View {
                     Button("关闭") {
                         dismiss()
                     }
-                    .buttonStyle(TVGlassButtonStyle())
+                    .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                 }
                 .padding(.horizontal, 48)
                 .padding(.vertical, 40)
@@ -180,17 +180,20 @@ struct TVCloudQRLoginOverlay: View {
                     if succeeded {
                         ZStack {
                             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                .fill(Color.white.opacity(0.94))
+                                .fill(.ultraThinMaterial)
+                            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                .fill(Color.white.opacity(0.16))
                             VStack(spacing: 14) {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.system(size: 84, weight: .semibold))
                                     .foregroundStyle(Color.thGreen)
                                 Text("登录成功")
                                     .font(.system(size: 28, weight: .bold))
-                                    .foregroundStyle(Color(hex: 0x1D1408))
+                                    .foregroundStyle(.white)
                             }
                         }
                         .frame(width: 430, height: 430)
+                        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.35), lineWidth: 1))
                     }
                 }
 
@@ -203,7 +206,7 @@ struct TVCloudQRLoginOverlay: View {
                     Button("关闭") {
                         companion.clearQRLogin()
                     }
-                    .buttonStyle(TVGlassButtonStyle())
+                    .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                 } else {
                     HStack(spacing: 12) {
                         if !succeeded {
@@ -227,13 +230,13 @@ struct TVCloudQRLoginOverlay: View {
                                 Task { await app.cancelCloudLogin(taskId: taskID) }
                             }
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                     }
                 }
             }
             .padding(.horizontal, 44)
             .padding(.vertical, 34)
-            .glassCard(radius: 34, tint: Color(hex: 0x15111B), tintOpacity: 0.95)
+            .tvGlassCard(radius: 34, tint: Color(hex: 0x15111B), tintOpacity: 0.95)
             .padding(40)
         }
         .preferredColorScheme(.dark)
@@ -290,13 +293,13 @@ struct TVPhoneCenterView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .plain)
+            TVAmbientBackground(style: .plain)
                 .ignoresSafeArea()
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 22) {
                     HStack {
                         Button("返回") { dismiss() }
-                            .buttonStyle(TVGlassButtonStyle())
+                            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         Spacer()
                     }
                     Text("源设置中心")
@@ -322,7 +325,7 @@ struct TVPhoneCenterView: View {
                                     .truncationMode(.middle)
                             }
                             .padding(26)
-                            .glassCard(radius: 28)
+                            .tvGlassCard(radius: 28)
                         } else {
                             VStack(alignment: .leading, spacing: 12) {
                                 Text("还没有可用的猫源运行环境")
@@ -334,10 +337,10 @@ struct TVPhoneCenterView: View {
                                 Button("重新获取配对地址") {
                                     companion.refreshPairingAddress()
                                 }
-                                .buttonStyle(TVGlassButtonStyle())
+                                .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                             }
                             .padding(26)
-                            .glassCard(radius: 26)
+                            .tvGlassCard(radius: 26)
                         }
 
                         VStack(alignment: .leading, spacing: 12) {

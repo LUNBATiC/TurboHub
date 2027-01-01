@@ -143,13 +143,12 @@ struct TVBannerOverlay: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .background(Color(hex: 0x1E1822).opacity(0.86), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .tvGlassCard(radius: 20, tint: color, tintOpacity: 0.25)
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(color.opacity(0.45), lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.45), radius: 24, x: 0, y: 12)
+        .shadow(color: .black.opacity(0.26), radius: 20, x: 0, y: 10)
     }
 
     private var iconName: String {
@@ -183,7 +182,7 @@ struct TVSpinnerRow: View {
         }
         .padding(.horizontal, 30)
         .padding(.vertical, 24)
-        .glassCard(radius: 24)
+        .tvGlassCard(radius: 24)
     }
 }
 
@@ -217,16 +216,16 @@ struct TVFailureCard: View {
             HStack(spacing: 14) {
                 if let retry {
                     Button("重试", action: retry)
-                        .buttonStyle(TVGlassButtonStyle(prominent: true))
+                        .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                 }
                 if let secondaryTitle, let secondaryAction {
                     Button(secondaryTitle, action: secondaryAction)
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                 }
             }
         }
         .padding(26)
         .frame(maxWidth: 980, alignment: .leading)
-        .glassCard(radius: 26)
+        .tvGlassCard(radius: 26)
     }
 }

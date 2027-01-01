@@ -9,8 +9,13 @@ struct TVHomeView: View {
     @State private var registeredCategoryID = ""
     @State private var registeredItemCount = 0
     @State private var showActionPanel = false
-    @FocusState private var menuButtonFocused: Bool
     @State private var tvHeroIndex = 0
+    @FocusState private var homeFocus: HomeFocus?
+
+    private enum HomeFocus: Hashable {
+        case menu
+        case heroDetail
+    }
 
     var body: some View {
         ZStack {
@@ -19,6 +24,7 @@ struct TVHomeView: View {
             if let session = app.session, app.activationError == nil {
                 browseContent(session: session)
                     .environment(\.posterOrigin, session.posterOrigin)
+                    .defaultFocus($homeFocus, .heroDetail)
                     .task(id: "\(session.selectedSiteID ?? "")|\(session.selectedCategoryID ?? "home")|\(session.items.count)|\(session.items.last?.id ?? "")") {
                         let siteKey = session.selectedSite?.key ?? ""
                         let siteName = session.selectedSiteName
@@ -52,12 +58,12 @@ struct TVHomeView: View {
                     )
                     HStack(spacing: 14) {
                         Button("手机扫码配置") { showPairing = true }
-                            .buttonStyle(TVGlassButtonStyle(prominent: true))
+                            .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                         Button("打开配对页") {
                             companion.refreshPairingAddress()
                             showPairing = true
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                     }
                 }
                 .padding(.horizontal, 48)
@@ -86,47 +92,63 @@ struct TVHomeView: View {
         .overlay(alignment: .topTrailing) {
             if showActionPanel {
                 ZStack(alignment: .topTrailing) {
-                    Color.black.opacity(0.40).ignoresSafeArea()
+                    Color.black.opacity(0.22).ignoresSafeArea()
                     TVHomeActionPanel(
-                        close: { showActionPanel = false },
+                        close: { closeActionPanel(restoreFocus: true) },
                         onSite: { showActionPanel = false; showSitePicker = true },
                         onSearch: { showActionPanel = false; app.path.append(.search) },
                         onWall: { showActionPanel = false; app.path.append(.posterWall) },
                         onLibrary: { showActionPanel = false; app.path.append(.history) },
                         onPairing: { showActionPanel = false; showPairing = true },
-                        onRefresh: { showActionPanel = false; Task { await app.refreshActiveLibrary() } },
+                        onRefresh: {
+                            showActionPanel = false
+                            Task { await app.refreshActiveLibrary() }
+                            homeFocus = .menu
+                        },
                         onSettings: { showActionPanel = false; app.path.append(.settings) }
                     )
-                    .padding(.trailing, 16)
-                    .padding(.top, 14)
-                    .transition(.scale(scale: 0.94, anchor: .topTrailing).combined(with: .opacity))
+                    .padding(.trailing, 24)
+                    .padding(.top, 22)
+                    .transition(.scale(scale: 0.96, anchor: .topTrailing).combined(with: .opacity))
                 }
-                .onExitCommand { showActionPanel = false }
+                .onExitCommand { closeActionPanel(restoreFocus: true) }
             }
         }
         .overlay(alignment: .topLeading) {
             if showSitePicker, let session = app.session {
                 ZStack(alignment: .topLeading) {
-                    Color.black.opacity(0.36).ignoresSafeArea()
+                    Color.black.opacity(0.20).ignoresSafeArea()
                     TVSitePickerSheet(session: session, isOpen: $showSitePicker)
-                        .padding(.leading, 12).padding(.vertical, 8)
+                        .padding(.leading, 16).padding(.vertical, 10)
                         .transition(.move(edge: .leading).combined(with: .opacity))
                 }
-                .onExitCommand { showSitePicker = false }
+                .onExitCommand {
+                    showSitePicker = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { homeFocus = .menu }
+                }
             }
         }
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: showSitePicker)
         .animation(.spring(response: 0.30, dampingFraction: 0.82), value: showActionPanel)
         .onChange(of: app.session?.selectedCategoryID) { _, _ in tvHeroIndex = 0 }
         .onChange(of: app.session?.items.first?.id) { _, _ in tvHeroIndex = 0 }
-        .onChange(of: menuButtonFocused) { _, focused in
-            if focused, !showSitePicker, !showActionPanel {
-                showActionPanel = true
+        .onChange(of: showSitePicker) { _, open in
+            if !open, !showActionPanel {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { homeFocus = .menu }
             }
         }
         .sheet(isPresented: $showPairing) {
             TVPairingSheet()
                 .environment(companion)
+        }
+    }
+
+    private func closeActionPanel(restoreFocus: Bool) {
+        showActionPanel = false
+        if restoreFocus {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                homeFocus = .menu
+            }
         }
     }
 
@@ -166,30 +188,27 @@ struct TVHomeView: View {
                         .foregroundStyle(Color.thSecondary)
                     HStack(spacing: 14) {
                         Button("切换站点") { showSitePicker = true }
-                            .buttonStyle(TVGlassButtonStyle(prominent: true))
+                            .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                         Button("刷新") { Task { await app.refreshActiveLibrary() } }
-                            .buttonStyle(TVGlassButtonStyle())
+                            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                     }
                 }
                 Spacer()
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 24) {
                         if let hero = tvHeroItem(session) {
                             tvHero(session: session, item: hero)
-                                .padding(.horizontal, -40)
-                                .padding(.top, -8)
                         }
-                        VStack(alignment: .leading, spacing: 20) {
-                            if let categories = session.home?.categories, !categories.isEmpty {
-                                categoryBar(session: session, categories: categories)
-                            }
-                            tvHorizontalSections(session: session)
-                            posterGrid(session: session)
+                        if let categories = session.home?.categories, !categories.isEmpty {
+                            categoryBar(session: session, categories: categories)
                         }
-                        .padding(.horizontal, 40)
+                        tvHorizontalSections(session: session)
+                        posterGrid(session: session)
                     }
-                    .padding(.bottom, 56)
+                    .padding(.horizontal, 40)
+                    .padding(.top, 8)
+                    .padding(.bottom, 60)
                 }
             }
         }
@@ -200,35 +219,30 @@ struct TVHomeView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 10) {
                     Text(session.library.emoji)
-                        .font(.system(size: 34))
+                        .font(.system(size: 30))
                     Text(session.library.displayName)
-                        .font(.system(size: 34, weight: .bold))
+                        .font(.system(size: 30, weight: .bold))
                         .foregroundStyle(Color.thText)
                         .lineLimit(1)
                 }
                 Text("\(session.selectedSiteName) · \(session.library.kindLabel)")
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(Color.thSecondary)
             }
             Spacer(minLength: 20)
             Button {
-                showActionPanel.toggle()
+                showActionPanel = true
             } label: {
-                Image(systemName: "square.grid.2x2.fill")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 58, height: 58)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .background(Color(hex: 0x231B2E).opacity(0.55), in: Circle())
-                    .overlay(Circle().strokeBorder(Color.white.opacity(menuButtonFocused ? 0.9 : 0), lineWidth: menuButtonFocused ? 2 : 0))
-                    .shadow(color: menuButtonFocused ? Color.white.opacity(0.28) : .clear, radius: menuButtonFocused ? 20 : 0, y: 8)
-                    .scaleEffect(menuButtonFocused ? 1.08 : 1)
-                    .animation(.interactiveSpring(response: 0.26, dampingFraction: 0.82), value: menuButtonFocused)
+                TVGlassCircleLabel(systemName: "square.grid.2x2.fill", size: 58)
             }
             .buttonStyle(.plain)
-            .focused($menuButtonFocused)
+            .focusEffectDisabled()
+            .focused($homeFocus, equals: .menu)
             .accessibilityLabel("功能菜单")
         }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+        .tvGlassCard(radius: 28, tint: Color(hex: 0x231B2E), tintOpacity: 0.58)
     }
 
     // MARK: Immersive home hero & rows
@@ -258,36 +272,38 @@ struct TVHomeView: View {
                 Group {
                     if backdrop != nil {
                         PosterImage(rawURL: backdrop)
-                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .frame(width: geometry.size.width, height: 380)
                             .clipped()
-                            .blur(radius: 22)
-                            .scaleEffect(1.12)
-                            .opacity(0.88)
+                            .blur(radius: 28)
+                            .scaleEffect(1.10)
+                            .opacity(0.50)
                     } else {
-                        LinearGradient(colors: [Color(hex: 0x3A2650), Color(hex: 0x1A1424)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                        LinearGradient(colors: [Color(hex: 0x4A2B68), Color(hex: 0x1A1424)], startPoint: .topLeading, endPoint: .bottomTrailing)
                     }
                 }
             }
+            .frame(height: 380)
+
             LinearGradient(
-                colors: [Color.black.opacity(0.12), Color(hex: 0x0D0B12).opacity(0.55), Color(hex: 0x0D0B12).opacity(0.95)],
+                colors: [Color.black.opacity(0.10), Color(hex: 0x0B0911).opacity(0.34), Color(hex: 0x0B0911).opacity(0.78)],
                 startPoint: .top,
                 endPoint: .bottom
             )
 
-            HStack(alignment: .bottom, spacing: 36) {
+            HStack(alignment: .bottom, spacing: 30) {
                 PosterImage(rawURL: poster)
-                    .frame(width: 240, height: 340)
+                    .frame(width: 204, height: 292)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
-                    .shadow(color: .black.opacity(0.55), radius: 24, x: 0, y: 14)
+                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.24), lineWidth: 0.9))
+                    .shadow(color: .black.opacity(0.46), radius: 20, x: 0, y: 12)
 
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 11) {
                     Text(title)
-                        .font(.system(size: 52, weight: .heavy))
+                        .font(.system(size: 43, weight: .heavy))
                         .foregroundStyle(Color.white)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                        .shadow(color: .black.opacity(0.45), radius: 10, x: 0, y: 4)
+                        .shadow(color: .black.opacity(0.42), radius: 8, x: 0, y: 3)
 
                     HStack(spacing: 10) {
                         if let remarks = item.remarks?.trimmingCharacters(in: .whitespacesAndNewlines), !remarks.isEmpty {
@@ -304,11 +320,11 @@ struct TVHomeView: View {
                     }
                     if let overview, !overview.isEmpty {
                         Text(overview)
-                            .font(.system(size: 21))
-                            .foregroundStyle(Color.thText.opacity(0.86))
+                            .font(.system(size: 19))
+                            .foregroundStyle(Color.thText.opacity(0.88))
                             .lineLimit(3)
                             .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: 980, alignment: .leading)
+                            .frame(maxWidth: 1080, alignment: .leading)
                     }
                     HStack(spacing: 14) {
                         Button {
@@ -316,7 +332,8 @@ struct TVHomeView: View {
                         } label: {
                             Label("查看详情", systemImage: "info.circle.fill")
                         }
-                        .buttonStyle(TVGlassButtonStyle(prominent: true))
+                        .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
+                        .focused($homeFocus, equals: .heroDetail)
 
                         if candidates.count > 1 {
                             Button {
@@ -326,18 +343,34 @@ struct TVHomeView: View {
                             } label: {
                                 Label("换一部", systemImage: "arrow.triangle.2.circlepath")
                             }
-                            .buttonStyle(TVGlassButtonStyle())
+                            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         }
                     }
                     .padding(.top, 2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 40)
-            .padding(.bottom, 28)
+            .padding(.horizontal, 26)
+            .padding(.top, 24)
+            .padding(.bottom, 22)
         }
-        .frame(height: 610)
-        .clipped()
+        .frame(height: 376)
+        .frame(maxWidth: .infinity)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.36), Color.white.opacity(0.08)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.1
+                )
+                .allowsHitTesting(false)
+        )
+        .shadow(color: .black.opacity(0.28), radius: 24, x: 0, y: 12)
     }
 
     @ViewBuilder
@@ -371,35 +404,35 @@ struct TVHomeView: View {
     }
 
     private func tvPosterRow(title: String, items: [MediaItem], siteKey: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             Text(title)
                 .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(Color.white)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 20) {
+                LazyHStack(spacing: 24) {
                     ForEach(items) { item in
                         Button {
                             app.path.append(.detail(MediaRoute(siteKey: siteKey, item: item)))
                         } label: {
                             TVPosterCard(item: item, siteKey: siteKey)
-                                .frame(width: 196)
+                                .frame(width: 238)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).focusEffectDisabled()
                     }
                 }
                 .padding(.horizontal, 4)
-                .padding(.vertical, 8)
+                .padding(.vertical, 10)
             }
         }
     }
 
     private func tvHistoryRow(entries: [PlaybackHistoryEntry]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             Text("正在追剧")
                 .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(Color.white)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 20) {
+                LazyHStack(spacing: 24) {
                     ForEach(entries) { entry in
                         Button {
                             Task { await app.openHistoryEntry(entry) }
@@ -413,13 +446,13 @@ struct TVHomeView: View {
                                 ),
                                 siteKey: entry.siteKey
                             )
-                            .frame(width: 196)
+                            .frame(width: 238)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).focusEffectDisabled()
                     }
                 }
                 .padding(.horizontal, 4)
-                .padding(.vertical, 8)
+                .padding(.vertical, 10)
             }
         }
     }
@@ -435,15 +468,23 @@ struct TVHomeView: View {
                         Text(category.name)
                             .font(.system(size: 20, weight: .semibold))
                             .foregroundStyle(Color.white)
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 10)
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 12)
+                            .background(.ultraThinMaterial, in: Capsule(style: .continuous))
                             .background(
-                                Color.white.opacity(selected ? 0.11 : 0.05),
+                                Color.white.opacity(selected ? 0.13 : 0.04),
                                 in: Capsule(style: .continuous)
                             )
+                            .overlay(
+                                Capsule(style: .continuous)
+                                    .strokeBorder(
+                                        selected ? Color.white.opacity(0.65) : Color.white.opacity(0.14),
+                                        lineWidth: selected ? 1.4 : 0.8
+                                    )
+                            )
+                            .shadow(color: .black.opacity(0.16), radius: 10, x: 0, y: 5)
                     }
-                    .buttonStyle(.plain)
-                    .tvFocusLift(radius: 24, scale: 1.06)
+                    .buttonStyle(TVCardButtonStyle(radius: 24, scale: 1.06)).focusEffectDisabled()
                 }
             }
             .padding(.vertical, 4)
@@ -452,8 +493,8 @@ struct TVHomeView: View {
 
     private func posterGrid(session: ActiveSession) -> some View {
         let siteKey = session.selectedSite?.key ?? ""
-        let columns = [GridItem(.adaptive(minimum: 220, maximum: 280), spacing: 26, alignment: .top)]
-        return VStack(alignment: .leading, spacing: 18) {
+        let columns = [GridItem(.adaptive(minimum: 270, maximum: 338), spacing: 32, alignment: .top)]
+        return VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .firstTextBaseline) {
                 Text(session.sectionTitle)
                     .font(.system(size: 30, weight: .bold))
@@ -467,14 +508,14 @@ struct TVHomeView: View {
                         .tint(Color.thAccent)
                 }
             }
-            LazyVGrid(columns: columns, spacing: 28) {
+            LazyVGrid(columns: columns, spacing: 36) {
                 ForEach(session.items) { item in
                     Button {
                         app.path.append(.detail(MediaRoute(siteKey: siteKey, item: item)))
                     } label: {
                         TVPosterCard(item: item, siteKey: siteKey)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).focusEffectDisabled()
                 }
             }
             if session.hasMore {
@@ -488,7 +529,7 @@ struct TVHomeView: View {
                             .padding(.horizontal, 26)
                             .padding(.vertical, 8)
                     }
-                    .buttonStyle(TVGlassButtonStyle(prominent: true))
+                    .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                     .disabled(session.isLoadingMore)
                     Spacer()
                 }
@@ -507,6 +548,7 @@ struct TVSitePickerSheet: View {
     let session: ActiveSession
     @Binding var isOpen: Bool
     @Environment(AppModel.self) private var app
+    @FocusState private var focusedSiteKey: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -521,7 +563,7 @@ struct TVSitePickerSheet: View {
                 }
                 Spacer()
                 Button("关闭") { isOpen = false }
-                    .buttonStyle(TVGlassButtonStyle())
+                    .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
             }
             ScrollView(showsIndicators: false) {
                 LazyVGrid(columns: [GridItem(.flexible())], spacing: 12) {
@@ -552,10 +594,11 @@ struct TVSitePickerSheet: View {
                             }
                             .padding(18)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .glassCard(radius: 18, tint: Color(hex: 0x372342), tintOpacity: 0.68)
+                            .tvGlassCard(radius: 18, tint: Color(hex: 0x372342), tintOpacity: 0.55)
                             .tvFocusLift(radius: 18, scale: 1.025)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).focusEffectDisabled()
+                        .focused($focusedSiteKey, equals: site.key)
                     }
                 }
                 .padding(.horizontal, 4)
@@ -564,17 +607,37 @@ struct TVSitePickerSheet: View {
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 28)
-        .frame(width: 560)
+        .frame(width: 580)
         .frame(maxHeight: .infinity, alignment: .topLeading)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
         .background(
-            LinearGradient(colors: [Color(hex: 0x3F2852).opacity(0.90), Color(hex: 0x241D36).opacity(0.90), Color(hex: 0x202A3C).opacity(0.88)], startPoint: .topLeading, endPoint: .bottomTrailing),
+            LinearGradient(
+                colors: [
+                    Color.white.opacity(0.12),
+                    Color.white.opacity(0.035),
+                    Color(hex: 0x3F2852).opacity(0.16)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
             in: RoundedRectangle(cornerRadius: 30, style: .continuous)
         )
-        .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
-        .shadow(color: .black.opacity(0.54), radius: 34, x: 12, y: 18)
+        .overlay(
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(colors: [Color.white.opacity(0.42), Color.white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 1.1
+                )
+        )
+        .shadow(color: .black.opacity(0.34), radius: 30, x: 10, y: 16)
         .padding(.vertical, 20)
         .padding(.leading, 12)
+        .onAppear {
+            let target = session.selectedSite?.key ?? session.sites.first?.key
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                focusedSiteKey = target
+            }
+        }
     }
 }
 
@@ -593,7 +656,7 @@ struct TVSearchView: View {
 
     var body: some View {
         ZStack {
-            AmbientBackground(style: .settings)
+            TVAmbientBackground(style: .settings)
                 .ignoresSafeArea()
             VStack(alignment: .leading, spacing: 18) {
                 header
@@ -656,7 +719,7 @@ struct TVSearchView: View {
     private var header: some View {
         HStack(spacing: 14) {
             Button("返回") { dismiss() }
-                .buttonStyle(TVGlassButtonStyle())
+                .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
             Text("聚合搜索")
                 .font(.system(size: 36, weight: .bold))
                 .foregroundStyle(Color.thText)
@@ -685,10 +748,10 @@ struct TVSearchView: View {
                     pendingRecentSite = nil
                     search.clearSearch()
                 }
-                .buttonStyle(TVGlassButtonStyle())
+                .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
             }
             Button(search.isSearching ? "重新搜索" : "搜索") { submit() }
-                .buttonStyle(TVGlassButtonStyle(prominent: true))
+                .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                 .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(.horizontal, 40)
@@ -737,7 +800,7 @@ struct TVSearchView: View {
                     .foregroundStyle(Color.thText)
                 Spacer()
                 Button("清空历史") { search.clearHistory() }
-                    .buttonStyle(TVGlassButtonStyle())
+                    .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
@@ -751,14 +814,14 @@ struct TVSearchView: View {
                                 .lineLimit(1)
                                 .frame(maxWidth: 360)
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                     }
                 }
                 .padding(.vertical, 4)
             }
         }
         .padding(24)
-        .glassCard(radius: 26)
+        .tvGlassCard(radius: 26)
     }
 
     private var recentSitesSection: some View {
@@ -770,7 +833,7 @@ struct TVSearchView: View {
                 Spacer()
                 if pendingRecentSite != nil {
                     Button("取消限定") { pendingRecentSite = nil }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                 }
             }
             Text("点选一个站点后，下一次搜索会默认只看该站点的结果。")
@@ -802,7 +865,7 @@ struct TVSearchView: View {
                             .frame(maxWidth: 380, alignment: .leading)
                             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                             .background(
-                                (pendingRecentSite?.id == recent.id ? Color.thAccent.opacity(0.16) : Color(hex: 0x1E1A28).opacity(0.55)),
+                                (pendingRecentSite?.id == recent.id ? Color.thAccent.opacity(0.16) : Color.white.opacity(0.04)),
                                 in: RoundedRectangle(cornerRadius: 20, style: .continuous)
                             )
                             .overlay(
@@ -810,15 +873,14 @@ struct TVSearchView: View {
                                     .strokeBorder(pendingRecentSite?.id == recent.id ? Color.thAccent.opacity(0.8) : Color.white.opacity(0.12), lineWidth: 0.9)
                             )
                         }
-                        .buttonStyle(.plain)
-                        .tvFocusLift(radius: 20, scale: 1.04)
+                        .buttonStyle(TVCardButtonStyle(radius: 20, scale: 1.04)).focusEffectDisabled()
                     }
                 }
                 .padding(.vertical, 4)
             }
         }
         .padding(24)
-        .glassCard(radius: 26)
+        .tvGlassCard(radius: 26)
     }
 
     // MARK: Status & filters
@@ -893,12 +955,12 @@ struct TVSearchView: View {
                 Button("重试") {
                     search.retrySite(site.id, app: app)
                 }
-                .buttonStyle(TVGlassButtonStyle(prominent: true))
+                .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
             }
         }
         .padding(18)
         .frame(width: 320, alignment: .leading)
-        .glassCard(radius: 22, tint: Color(hex: 0x1B1724), tintOpacity: 0.68)
+        .tvGlassCard(radius: 22, tint: Color(hex: 0x1B1724), tintOpacity: 0.68)
     }
 
     @ViewBuilder
@@ -945,12 +1007,12 @@ struct TVSearchView: View {
                 Button("全部 · \(search.totalResultCount)") {
                     search.selectSiteFilter(nil)
                 }
-                .buttonStyle(TVGlassButtonStyle(prominent: search.selectedSiteFilterID == nil))
+                .buttonStyle(TVGlassButtonStyle(prominent: search.selectedSiteFilterID == nil)).focusEffectDisabled()
                 ForEach(search.sites) { site in
                     Button("\(site.libraryEmoji) \(site.siteName) · \(site.items.count)") {
                         search.selectSiteFilter(site.id)
                     }
-                    .buttonStyle(TVGlassButtonStyle(prominent: search.selectedSiteFilterID == site.id))
+                    .buttonStyle(TVGlassButtonStyle(prominent: search.selectedSiteFilterID == site.id)).focusEffectDisabled()
                 }
             }
             .padding(.vertical, 4)
@@ -978,7 +1040,7 @@ struct TVSearchView: View {
             } label: {
                 Label(search.mergeSameTitle ? "已合并同名" : "合并同名", systemImage: search.mergeSameTitle ? "checkmark.circle.fill" : "square.stack.3d.up")
             }
-            .buttonStyle(TVGlassButtonStyle(prominent: search.mergeSameTitle))
+            .buttonStyle(TVGlassButtonStyle(prominent: search.mergeSameTitle)).focusEffectDisabled()
         }
     }
 
@@ -1046,7 +1108,7 @@ struct TVSearchView: View {
                             .font(.system(size: 17, weight: .medium))
                             .foregroundStyle(Color.thSecondary)
                     }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 280), spacing: 24)], spacing: 28) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 250, maximum: 320), spacing: 28)], spacing: 30) {
                         ForEach(site.items) { item in
                             searchCard(search.hit(for: site, item: item))
                         }
@@ -1063,7 +1125,7 @@ struct TVSearchView: View {
                             Button(site.isLoadingMore ? "正在加载…" : "加载 \(site.siteName) 更多") {
                                 search.loadMore(siteID: site.id, app: app)
                             }
-                            .buttonStyle(TVGlassButtonStyle(prominent: true))
+                            .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                             .disabled(site.isLoadingMore)
                             Spacer()
                         }
@@ -1081,14 +1143,14 @@ struct TVSearchView: View {
                 TVPosterCard(item: hit.item, siteKey: hit.siteKey)
                     .environment(\.posterOrigin, hit.posterOrigin ?? posterOrigin)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).focusEffectDisabled()
 
             Button {
                 collectionTarget = collectionTargetForHit(hit)
             } label: {
                 Label("加入片单", systemImage: "text.badge.plus")
             }
-            .buttonStyle(TVGlassButtonStyle())
+            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
         }
     }
 
@@ -1117,7 +1179,7 @@ struct TVSearchView: View {
         return HStack(alignment: .top, spacing: 20) {
             if let primary {
                 PosterImage(rawURL: app.tvMetadata.posterURL(for: primary.item, siteKey: primary.siteKey))
-                    .frame(width: 150, height: 214)
+                    .frame(width: 176, height: 250)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
                     .environment(\.posterOrigin, primary.posterOrigin ?? posterOrigin)
@@ -1165,11 +1227,10 @@ struct TVSearchView: View {
                                     .frame(height: 72)
                                     .frame(width: 360, alignment: .leading)
                                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                                    .background(Color(hex: 0x241C32).opacity(0.58), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                    .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                                     .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
                                 }
-                                .buttonStyle(.plain)
-                                .tvFocusLift(radius: 18, scale: 1.03)
+                                .buttonStyle(TVCardButtonStyle(radius: 18, scale: 1.03)).focusEffectDisabled()
 
                                 Button {
                                     collectionTarget = collectionTargetForHit(hit)
@@ -1179,11 +1240,10 @@ struct TVSearchView: View {
                                         .foregroundStyle(Color.white)
                                         .frame(width: 72, height: 72)
                                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                                        .background(Color(hex: 0x241C32).opacity(0.58), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                                         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
                                 }
-                                .buttonStyle(.plain)
-                                .tvFocusLift(radius: 18, scale: 1.03)
+                                .buttonStyle(TVCardButtonStyle(radius: 18, scale: 1.03)).focusEffectDisabled()
                                 .accessibilityLabel("把 \(hit.siteName) 的来源加入片单")
                             }
                         }
@@ -1195,7 +1255,7 @@ struct TVSearchView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(radius: 24, tint: Color(hex: 0x1A1824), tintOpacity: 0.66)
+        .tvGlassCard(radius: 24, tint: Color(hex: 0x1A1824), tintOpacity: 0.66)
     }
 
     private func mergedMeta(_ hit: AggregateSearchHit) -> String {
@@ -1257,7 +1317,7 @@ struct TVHomeActionPanel: View {
                     .foregroundStyle(Color.white)
                 Spacer()
                 Button("关闭", action: close)
-                    .buttonStyle(TVGlassButtonStyle())
+                    .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
             }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 tile("切换站点", icon: "square.stack.3d.up.fill", action: .site, perform: onSite)
@@ -1270,11 +1330,15 @@ struct TVHomeActionPanel: View {
             }
         }
         .padding(24)
-        .frame(width: 470)
+        .frame(width: 500)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .background(
             LinearGradient(
-                colors: [Color(hex: 0x3A2650).opacity(0.88), Color(hex: 0x1C1628).opacity(0.90)],
+                colors: [
+                    Color.white.opacity(0.12),
+                    Color.white.opacity(0.035),
+                    Color(hex: 0x3A2650).opacity(0.16)
+                ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             ),
@@ -1282,11 +1346,14 @@ struct TVHomeActionPanel: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.34), Color.white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2)
+                .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.42), Color.white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.1)
         )
-        .shadow(color: .black.opacity(0.48), radius: 30, x: 0, y: 16)
+        .shadow(color: .black.opacity(0.34), radius: 30, x: 0, y: 16)
+        .defaultFocus($focused, .site)
         .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { focused = .site }
+            DispatchQueue.main.async {
+                focused = .site
+            }
         }
     }
 
@@ -1303,14 +1370,12 @@ struct TVHomeActionPanel: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14)
-            .frame(height: 62)
+            .padding(.horizontal, 16)
+            .frame(height: 64)
             .frame(maxWidth: .infinity)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .background(Color(hex: 0x2A2038).opacity(0.52), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .tvGlassCard(radius: 18, tint: Color(hex: 0x2A2038), tintOpacity: 0.4)
         }
-        .buttonStyle(.plain)
-        .tvFocusLift(radius: 18, scale: 1.04)
+        .buttonStyle(TVCardButtonStyle(radius: 18, scale: 1.04)).focusEffectDisabled()
         .focused($focused, equals: action)
     }
 }

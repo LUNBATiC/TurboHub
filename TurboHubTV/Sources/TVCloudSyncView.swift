@@ -20,14 +20,14 @@ struct TVCloudSyncView: View {
                         Button { dismiss() } label: {
                             Label("返回", systemImage: "chevron.left")
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         Spacer()
                         Button {
                             Task { await model.refreshCloudSummary() }
                         } label: {
                             Label("刷新状态", systemImage: "arrow.clockwise")
                         }
-                        .buttonStyle(TVGlassButtonStyle())
+                        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                         .disabled(!model.isLoggedIn)
                     }
 
@@ -106,14 +106,14 @@ struct TVCloudSyncView: View {
                 } label: {
                     Label(model.isWorking ? "正在登录…" : "登录", systemImage: "arrow.right.circle")
                 }
-                .buttonStyle(TVGlassButtonStyle(prominent: true))
+                .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
                 .disabled(model.isWorking)
                 Button {
                     Task { await model.register(email: email, password: password) }
                 } label: {
                     Label("注册并登录", systemImage: "person.badge.plus")
                 }
-                .buttonStyle(TVGlassButtonStyle())
+                .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                 .disabled(model.isWorking)
             }
             Text("重装 App 后登录同一个邮箱即可找回备份。上传网盘登录凭据可以在登录后关闭。")
@@ -122,7 +122,7 @@ struct TVCloudSyncView: View {
         }
         .padding(26)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(radius: 28, tint: Color(hex: 0x241C33), tintOpacity: 0.68)
+        .tvGlassCard(radius: 28, tint: Color(hex: 0x241C33), tintOpacity: 0.68)
     }
 
     private var loggedInPanel: some View {
@@ -159,7 +159,7 @@ struct TVCloudSyncView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(radius: 26, tint: Color(hex: 0x2A2038), tintOpacity: 0.66)
+        .tvGlassCard(radius: 26, tint: Color(hex: 0x2A2038), tintOpacity: 0.66)
     }
 
     private var actionsPanel: some View {
@@ -169,7 +169,7 @@ struct TVCloudSyncView: View {
             } label: {
                 Label(model.isWorking ? "正在同步…" : "立即上传到云端", systemImage: "icloud.and.arrow.up")
             }
-            .buttonStyle(TVGlassButtonStyle(prominent: true))
+            .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()
             .disabled(model.isWorking)
             Button {
                 Task {
@@ -180,14 +180,14 @@ struct TVCloudSyncView: View {
             } label: {
                 Label("从云端拉取", systemImage: "icloud.and.arrow.down")
             }
-            .buttonStyle(TVGlassButtonStyle())
+            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
             .disabled(model.isWorking)
             Button {
                 Task { await model.refreshCloudSummary() }
             } label: {
                 Label("查看云端备份", systemImage: "arrow.clockwise.icloud")
             }
-            .buttonStyle(TVGlassButtonStyle())
+            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
             .disabled(model.isWorking || model.isLoadingSummary)
         }
     }
@@ -244,8 +244,7 @@ struct TVCloudSyncView: View {
                 .padding(22)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .tvFocusLift(radius: 18, scale: 1.015)
+            .buttonStyle(TVCardButtonStyle(radius: 18, scale: 1.02)).focusEffectDisabled()
 
             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
 
@@ -270,7 +269,7 @@ struct TVCloudSyncView: View {
             }
             .padding(22)
         }
-        .glassCard(radius: 26, tint: Color(hex: 0x211A2E), tintOpacity: 0.64)
+        .tvGlassCard(radius: 26, tint: Color(hex: 0x211A2E), tintOpacity: 0.64)
     }
 
     private var messagePanel: some View {
@@ -279,7 +278,7 @@ struct TVCloudSyncView: View {
             .foregroundStyle(Color.white.opacity(0.92))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(22)
-            .glassCard(radius: 22, tint: Color(hex: 0x2A2038), tintOpacity: 0.62)
+            .tvGlassCard(radius: 22, tint: Color(hex: 0x2A2038), tintOpacity: 0.62)
     }
 
     private var logoutPanel: some View {
@@ -288,7 +287,7 @@ struct TVCloudSyncView: View {
         } label: {
             Label("退出登录", systemImage: "rectangle.portrait.and.arrow.right")
         }
-        .buttonStyle(TVGlassButtonStyle())
+        .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
     }
 }
 
@@ -316,7 +315,7 @@ struct TVCloudSyncScopeView: View {
                         }
                         Spacer()
                         Button("完成") { dismiss() }
-                            .buttonStyle(TVGlassButtonStyle())
+                            .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                     }
                     choiceRow(title: "全部来源", isOn: !limited) {
                         model.setScopeRaw("")
@@ -343,11 +342,9 @@ struct TVCloudSyncScopeView: View {
                                     }
                                     .padding(18)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                                    .background(Color(hex: 0x2A2038).opacity(0.55), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                    .tvGlassCard(radius: 18, tint: Color(hex: 0x2A2038), tintOpacity: 0.4)
                                 }
-                                .buttonStyle(.plain)
-                                .tvFocusLift(radius: 18, scale: 1.03)
+                                .buttonStyle(TVCardButtonStyle(radius: 18, scale: 1.03)).focusEffectDisabled()
                             }
                         }
                     }
@@ -379,11 +376,9 @@ struct TVCloudSyncScopeView: View {
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .background(Color(hex: 0x2A2038).opacity(0.55), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .tvGlassCard(radius: 18, tint: Color(hex: 0x2A2038), tintOpacity: 0.4)
         }
-        .buttonStyle(.plain)
-        .tvFocusLift(radius: 18, scale: 1.02)
+        .buttonStyle(TVCardButtonStyle(radius: 18, scale: 1.02)).focusEffectDisabled()
     }
 
     private func toggle(_ id: UUID) {
