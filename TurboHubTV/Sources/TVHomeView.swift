@@ -9,6 +9,7 @@ struct TVHomeView: View {
     @State private var registeredItemCount = 0
     @State private var showActionPanel = false
     @FocusState private var menuButtonFocused: Bool
+    @State private var tvHeroIndex = 0
 
     var body: some View {
         ZStack {
@@ -111,6 +112,8 @@ struct TVHomeView: View {
         }
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: showSitePicker)
         .animation(.spring(response: 0.30, dampingFraction: 0.82), value: showActionPanel)
+        .onChange(of: app.session?.selectedCategoryID) { _, _ in tvHeroIndex = 0 }
+        .onChange(of: app.session?.items.first?.id) { _, _ in tvHeroIndex = 0 }
         .onChange(of: menuButtonFocused) { _, focused in
             if focused, !showSitePicker, !showActionPanel {
                 showActionPanel = true
@@ -167,12 +170,20 @@ struct TVHomeView: View {
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 20) {
-                        if let categories = session.home?.categories, !categories.isEmpty {
-                            categoryBar(session: session, categories: categories)
+                        if let hero = tvHeroItem(session) {
+                            tvHero(session: session, item: hero)
+                                .padding(.horizontal, -40)
+                                .padding(.top, -8)
                         }
-                        posterGrid(session: session)
+                        VStack(alignment: .leading, spacing: 20) {
+                            if let categories = session.home?.categories, !categories.isEmpty {
+                                categoryBar(session: session, categories: categories)
+                            }
+                            tvHorizontalSections(session: session)
+                            posterGrid(session: session)
+                        }
+                        .padding(.horizontal, 40)
                     }
-                    .padding(.horizontal, 40)
                     .padding(.bottom, 56)
                 }
             }
@@ -212,6 +223,185 @@ struct TVHomeView: View {
             .buttonStyle(.plain)
             .focused($menuButtonFocused)
             .accessibilityLabel("功能菜单")
+        }
+    }
+
+    // MARK: Immersive home hero & rows
+
+    private func tvHeroCandidates(_ session: ActiveSession) -> [MediaItem] {
+        Array(session.items.filter { !$0.isConfigCenterEntry }.prefix(8))
+    }
+
+    private func tvHeroItem(_ session: ActiveSession) -> MediaItem? {
+        let candidates = tvHeroCandidates(session)
+        guard !candidates.isEmpty else { return nil }
+        return candidates[min(tvHeroIndex, candidates.count - 1) % candidates.count]
+    }
+
+    private func tvHero(session: ActiveSession, item: MediaItem) -> some View {
+        let siteKey = session.selectedSite?.key ?? ""
+        let hub = app.tvMetadata
+        let candidates = tvHeroCandidates(session)
+        let poster = hub.posterURL(for: item, siteKey: siteKey)
+        let backdrop = hub.backdropURL(for: item, siteKey: siteKey) ?? poster
+        let title = hub.displayTitle(for: item, siteKey: siteKey)
+        let overview = hub.displayOverview(for: item, siteKey: siteKey) ?? item.content?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rating = hub.displayRating(for: item, siteKey: siteKey)
+        let year = hub.displayYear(for: item, siteKey: siteKey)
+        return ZStack(alignment: .bottomLeading) {
+            GeometryReader { geometry in
+                Group {
+                    if backdrop != nil {
+                        PosterImage(rawURL: backdrop)
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .clipped()
+                            .blur(radius: 22)
+                            .scaleEffect(1.12)
+                            .opacity(0.88)
+                    } else {
+                        LinearGradient(colors: [Color(hex: 0x3A2650), Color(hex: 0x1A1424)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    }
+                }
+            }
+            LinearGradient(
+                colors: [Color.black.opacity(0.12), Color(hex: 0x0D0B12).opacity(0.55), Color(hex: 0x0D0B12).opacity(0.95)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            HStack(alignment: .bottom, spacing: 36) {
+                PosterImage(rawURL: poster)
+                    .frame(width: 240, height: 340)
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
+                    .shadow(color: .black.opacity(0.55), radius: 24, x: 0, y: 14)
+
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(title)
+                        .font(.system(size: 52, weight: .heavy))
+                        .foregroundStyle(Color.white)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .shadow(color: .black.opacity(0.45), radius: 10, x: 0, y: 4)
+
+                    HStack(spacing: 10) {
+                        if let remarks = item.remarks?.trimmingCharacters(in: .whitespacesAndNewlines), !remarks.isEmpty {
+                            InfoBadge(text: remarks, color: .thAccent)
+                        }
+                        if let rating, rating > 0 {
+                            InfoBadge(text: String(format: "TMDB %.1f", rating), color: .thGreen)
+                        }
+                        if let year, !year.isEmpty {
+                            InfoBadge(text: year, color: .thSecondary)
+                        } else if let type = item.typeName, !type.isEmpty {
+                            InfoBadge(text: type, color: .thSecondary)
+                        }
+                    }
+                    if let overview, !overview.isEmpty {
+                        Text(overview)
+                            .font(.system(size: 21))
+                            .foregroundStyle(Color.thText.opacity(0.86))
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: 980, alignment: .leading)
+                    }
+                    HStack(spacing: 14) {
+                        Button {
+                            app.path.append(.detail(MediaRoute(siteKey: siteKey, item: item)))
+                        } label: {
+                            Label("查看详情", systemImage: "info.circle.fill")
+                        }
+                        .buttonStyle(TVGlassButtonStyle(prominent: true))
+
+                        if candidates.count > 1 {
+                            Button {
+                                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                                    tvHeroIndex = (tvHeroIndex + 1) % candidates.count
+                                }
+                            } label: {
+                                Label("换一部", systemImage: "arrow.triangle.2.circlepath")
+                            }
+                            .buttonStyle(TVGlassButtonStyle())
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 40)
+            .padding(.bottom, 28)
+        }
+        .frame(height: 610)
+        .clipped()
+    }
+
+    @ViewBuilder
+    private func tvHorizontalSections(session: ActiveSession) -> some View {
+        let siteKey = session.selectedSite?.key ?? ""
+        let hot = (session.home?.items.isEmpty == false ? session.home?.items : session.items) ?? []
+        if !hot.isEmpty {
+            tvPosterRow(title: "热门推荐", items: Array(hot.prefix(14)), siteKey: siteKey)
+        }
+        if !session.items.isEmpty {
+            tvPosterRow(title: "最新更新", items: Array(session.items.prefix(14)), siteKey: siteKey)
+        }
+        let recent = app.uniqueRecentHistory
+        if !recent.isEmpty {
+            tvHistoryRow(entries: Array(recent.prefix(14)))
+        }
+    }
+
+    private func tvPosterRow(title: String, items: [MediaItem], siteKey: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.system(size: 28, weight: .bold))
+                .foregroundStyle(Color.white)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 20) {
+                    ForEach(items) { item in
+                        Button {
+                            app.path.append(.detail(MediaRoute(siteKey: siteKey, item: item)))
+                        } label: {
+                            TVPosterCard(item: item, siteKey: siteKey)
+                                .frame(width: 196)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 8)
+            }
+        }
+    }
+
+    private func tvHistoryRow(entries: [PlaybackHistoryEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("正在追剧")
+                .font(.system(size: 28, weight: .bold))
+                .foregroundStyle(Color.white)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 20) {
+                    ForEach(entries) { entry in
+                        Button {
+                            Task { await app.openHistoryEntry(entry) }
+                        } label: {
+                            TVPosterCard(
+                                item: MediaItem(
+                                    id: entry.itemID,
+                                    title: entry.itemTitle,
+                                    poster: entry.posterURL,
+                                    remarks: entry.completed == true ? "已看完" : entry.episodeName
+                                ),
+                                siteKey: entry.siteKey
+                            )
+                            .frame(width: 196)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 8)
+            }
         }
     }
 

@@ -367,6 +367,7 @@ private struct BrowseContentView: View {
     let session: ActiveSession
     @Binding var showSourcePicker: Bool
     @Environment(AppModel.self) private var app
+    @State private var heroIndex = 0
 
     private let twoColumns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
     private let threeColumns = [
@@ -375,10 +376,26 @@ private struct BrowseContentView: View {
         GridItem(.flexible(), spacing: 10)
     ]
 
+    private var heroCandidates: [MediaItem] {
+        Array(session.items.filter { !$0.isConfigCenterEntry }.prefix(8))
+    }
+
+    private var heroItem: MediaItem? {
+        let candidates = heroCandidates
+        guard !candidates.isEmpty else { return nil }
+        return candidates[min(heroIndex, candidates.count - 1) % candidates.count]
+    }
+
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
-                topCards
+                if let hero = heroItem {
+                    immersiveHero(hero)
+                    categoryPills
+                    horizontalSections
+                } else {
+                    topCards
+                }
                 sectionHeader
                 if !session.filterGroups.isEmpty {
                     filterBar
@@ -391,6 +408,246 @@ private struct BrowseContentView: View {
         .refreshable {
             await session.refreshCurrent()
         }
+        .onChange(of: session.selectedCategoryID) { _, _ in heroIndex = 0 }
+        .onChange(of: session.items.first?.id) { _, _ in heroIndex = 0 }
+    }
+
+    // MARK: Immersive hero
+
+    private func immersiveHero(_ item: MediaItem) -> some View {
+        let siteKey = session.selectedSite?.key ?? ""
+        let candidates = heroCandidates
+        let gradient = Self.categoryGradients[(heroIndex % Self.categoryGradients.count + Self.categoryGradients.count) % Self.categoryGradients.count]
+        return ZStack(alignment: .bottomLeading) {
+            GeometryReader { geometry in
+                Group {
+                    if let poster = item.poster, ImageURL.resolve(poster, origin: session.posterOrigin) != nil {
+                        PosterImage(rawURL: poster)
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .clipped()
+                            .blur(radius: 24)
+                            .scaleEffect(1.12)
+                            .opacity(0.82)
+                    } else {
+                        LinearGradient(colors: gradient, startPoint: .topLeading, endPoint: .bottomTrailing)
+                    }
+                }
+            }
+            LinearGradient(
+                colors: [Color.black.opacity(0.16), Color(hex: 0x0D0B12).opacity(0.62), Color(hex: 0x0D0B12).opacity(0.94)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .bottom, spacing: 14) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color.white.opacity(0.08))
+                        PosterImage(rawURL: item.poster)
+                    }
+                    .frame(width: 126, height: 184)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
+                    .shadow(color: .black.opacity(0.45), radius: 16, x: 0, y: 8)
+
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(item.title)
+                            .font(.system(size: 24, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
+                        HStack(spacing: 6) {
+                            if let remarks = item.remarks?.trimmingCharacters(in: .whitespacesAndNewlines), !remarks.isEmpty {
+                                InfoBadge(text: remarks, color: .thAccent)
+                            }
+                            if let rating = app.tvMetadata.displayRating(for: item, siteKey: siteKey), rating > 0 {
+                                InfoBadge(text: String(format: "TMDB %.1f", rating), color: .thGreen)
+                            }
+                            if let year = item.year, !year.isEmpty {
+                                InfoBadge(text: year, color: .thSecondary)
+                            } else if let type = item.typeName, !type.isEmpty {
+                                InfoBadge(text: type, color: .thSecondary)
+                            }
+                        }
+                        if let overview = heroOverview(item, siteKey: siteKey) {
+                            Text(overview)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(.white.opacity(0.82))
+                                .lineLimit(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                HStack(spacing: 10) {
+                    Button {
+                        app.path.append(.detail(MediaRoute(siteKey: siteKey, item: item)))
+                    } label: {
+                        Text("查看详情")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Color(hex: 0x1D1408))
+                            .padding(.horizontal, 18)
+                            .frame(height: 40)
+                            .background(Color.thAccent, in: Capsule(style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+
+                    if candidates.count > 1 {
+                        Button {
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                                heroIndex = (heroIndex + 1) % candidates.count
+                            }
+                        } label: {
+                            Label("换一部", systemImage: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 14)
+                                .frame(height: 40)
+                                .background(.ultraThinMaterial, in: Capsule(style: .continuous))
+                                .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.2), lineWidth: 0.8))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 16)
+        }
+        .frame(height: 320)
+        .clipped()
+    }
+
+    private func heroOverview(_ item: MediaItem, siteKey: String) -> String? {
+        if let content = item.content?.trimmingCharacters(in: .whitespacesAndNewlines), !content.isEmpty {
+            return content
+        }
+        if let cached = app.tvMetadata.displayOverview(for: item, siteKey: siteKey), !cached.isEmpty {
+            return cached
+        }
+        return nil
+    }
+
+    private var categoryPills: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if let home = session.home, !home.items.isEmpty {
+                    categoryPill(
+                        title: "推荐",
+                        selected: session.selectedCategoryID == nil && session.hasLoadedSite && !session.isLoading
+                    ) {
+                        Task { await session.showHomeFeatured() }
+                    }
+                }
+                ForEach(session.home?.categories ?? []) { category in
+                    categoryPill(title: category.name, selected: session.selectedCategoryID == category.id) {
+                        guard session.selectedCategoryID != category.id else { return }
+                        Task { await session.selectCategory(category) }
+                    }
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 14)
+        }
+    }
+
+    private func categoryPill(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(selected ? Color(hex: 0x1D1408) : Color.white.opacity(0.88))
+                .padding(.horizontal, 14)
+                .frame(height: 36)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(selected ? Color.thAccent : Color.white.opacity(0.08))
+                )
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(selected ? Color.clear : Color.white.opacity(0.12), lineWidth: 0.7)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Horizontal rows
+
+    @ViewBuilder
+    private var horizontalSections: some View {
+        let siteKey = session.selectedSite?.key ?? ""
+        let hot = (session.home?.items.isEmpty == false ? session.home?.items : session.items) ?? []
+        if !hot.isEmpty {
+            posterRow(title: "热门推荐", items: Array(hot.prefix(12)), siteKey: siteKey)
+        }
+        if !session.items.isEmpty {
+            posterRow(title: "最新更新", items: Array(session.items.prefix(12)), siteKey: siteKey)
+        }
+        let recent = app.uniqueRecentHistory
+        if !recent.isEmpty {
+            historyRow(entries: Array(recent.prefix(12)))
+        }
+    }
+
+    private func posterRow(title: String, items: [MediaItem], siteKey: String) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(title)
+                .font(.system(size: 19, weight: .bold))
+                .foregroundStyle(Color.thText)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 10) {
+                    ForEach(items) { item in
+                        if item.isConfigCenterEntry {
+                            Button {
+                                if let url = session.websiteURL { app.path.append(.webCenter(url)) }
+                            } label: {
+                                PosterCard(item: item, large: false)
+                                    .frame(width: 118)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            Button {
+                                app.path.append(.detail(MediaRoute(siteKey: siteKey, item: item)))
+                            } label: {
+                                PosterCard(item: item, large: false)
+                                    .frame(width: 118)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.horizontal, 18)
+            }
+        }
+        .padding(.top, 16)
+    }
+
+    private func historyRow(entries: [PlaybackHistoryEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text("正在追剧")
+                .font(.system(size: 19, weight: .bold))
+                .foregroundStyle(Color.thText)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 10) {
+                    ForEach(entries) { entry in
+                        Button {
+                            Task { await app.openHistoryEntry(entry) }
+                        } label: {
+                            PosterCard(
+                                item: MediaItem(
+                                    id: entry.itemID,
+                                    title: entry.itemTitle,
+                                    poster: entry.posterURL,
+                                    remarks: entry.completed == true ? "已看完" : entry.episodeName
+                                ),
+                                large: false
+                            )
+                            .frame(width: 118)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 18)
+            }
+        }
+        .padding(.top, 16)
     }
 
     // MARK: Top feature cards
