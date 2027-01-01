@@ -30,6 +30,19 @@ struct TVDetailView: View {
     @State private var launchError: String?
     @State private var isLaunching = false
 
+    private enum ChooserFocus: Hashable {
+        case player(ExternalPlayerID)
+        case cancel
+    }
+    @FocusState private var chooserFocus: ChooserFocus?
+
+    private var defaultChooserFocus: ChooserFocus {
+        if let installed = ExternalPlayerID.allCases.first(where: { ExternalPlayerAdapter.isInstalled($0) }) {
+            return .player(installed)
+        }
+        return .cancel
+    }
+
     private var session: ActiveSession? { app.session }
     private var site: OpenSite? {
         session?.sites.first { $0.key == route.siteKey } ?? session?.selectedSite
@@ -95,6 +108,7 @@ struct TVDetailView: View {
                 .padding(.vertical, 30)
             }
         }
+        .disabled(playbackTarget != nil)
         .preferredColorScheme(.dark)
         .environment(\.posterOrigin, session?.posterOrigin)
         .task {
@@ -370,6 +384,7 @@ struct TVDetailView: View {
                             .tvFocusLift(radius: 26, scale: 1.05)
                         }
                         .buttonStyle(.plain).focusEffectDisabled()
+                        .focused($chooserFocus, equals: .player(player))
                         .disabled(isLaunching)
                     }
                 }
@@ -394,12 +409,25 @@ struct TVDetailView: View {
                     launchStatus = nil
                 }
                 .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
+                .focused($chooserFocus, equals: .cancel)
                 .disabled(isLaunching)
             }
             .padding(34)
             .frame(maxWidth: 980)
             .tvGlassCard(radius: 32, tint: Color(hex: 0x1A1424), tintOpacity: 0.88)
             .padding(40)
+            .defaultFocus($chooserFocus, defaultChooserFocus)
+            .onAppear {
+                DispatchQueue.main.async {
+                    chooserFocus = defaultChooserFocus
+                }
+            }
+            .onChange(of: isLaunching) { _, launching in
+                guard !launching, playbackTarget != nil else { return }
+                DispatchQueue.main.async {
+                    chooserFocus = defaultChooserFocus
+                }
+            }
         }
         .onExitCommand {
             if !isLaunching {

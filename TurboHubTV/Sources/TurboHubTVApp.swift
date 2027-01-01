@@ -64,6 +64,7 @@ struct TVRootView: View {
                     TVWelcomeView()
                 }
             }
+            .disabled(companion.qrLogin != nil)
 
             if let banner = app.banner {
                 TVBannerOverlay(banner: banner)

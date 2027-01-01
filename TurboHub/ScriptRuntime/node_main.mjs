@@ -382,11 +382,27 @@ function isLoopbackHost(hostname) {
 function decodeProxyPstState(rawUrl) {
   try {
     const parsed = new URL(String(rawUrl || ''));
-    const pst = parsed.searchParams.get('pst');
+    let pst = parsed.searchParams.get('pst');
+    if (!pst && parsed.search) {
+      const match = /(?:^|&)pst=([^&]+)/i.exec(parsed.search.slice(1));
+      if (match) pst = match[1];
+    }
     if (!pst) return null;
-    const state = JSON.parse(Buffer.from(pst, 'base64url').toString('utf8'));
-    if (!state || typeof state !== 'object' || !state.url) return null;
-    return { url: String(state.url), headers: normalizeHeaderMap(state.headers || {}) };
+    let text = String(pst).trim();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const cleaned = text.replace(/=+$/, '');
+        const state = JSON.parse(Buffer.from(cleaned, 'base64url').toString('utf8'));
+        if (state && typeof state === 'object' && state.url) {
+          return { url: String(state.url), headers: normalizeHeaderMap(state.headers || {}) };
+        }
+      } catch { }
+      let decoded = text;
+      try { decoded = decodeURIComponent(text); } catch { }
+      if (decoded === text) break;
+      text = decoded;
+    }
+    return null;
   } catch { return null; }
 }
 
@@ -416,7 +432,7 @@ function cleanupMediaSessions() {
   }
 }
 
-function createMediaSession({ url, headers, fallbackHeaders, filename }) {
+function createMediaSession({ url, headers, fallbackHeaders, filename, backupURL = '' }) {
   cleanupMediaSessions();
   const id = crypto.randomBytes(16).toString('hex');
   const session = {
@@ -424,6 +440,7 @@ function createMediaSession({ url, headers, fallbackHeaders, filename }) {
     url,
     headers: normalizeHeaderMap(headers),
     fallbackHeaders: normalizeHeaderMap(fallbackHeaders),
+    backupURL: String(backupURL || ''),
     filename: sanitizeMediaName(filename),
     createdAt: Date.now(),
     lastAccess: Date.now(),
@@ -493,14 +510,26 @@ function forwardMediaRequest(req, res, session) {
   res.on('finish', release);
 
   const rangeHeader = req.headers.range;
+  let backupTried = false;
   function sendFailure(status, message) {
     if (res.destroyed) return;
     if (res.headersSent) {
       try { res.destroy(); } catch { }
       return;
     }
+    log(`MEDIA fail ${session.id.slice(0, 8)} ${status} ${message}`);
     res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' });
     res.end(message);
+  }
+
+  function attemptBackup(reason) {
+    if (backupTried || !session.backupURL || session.backupURL === session.url) return false;
+    backupTried = true;
+    let host = 'unknown';
+    try { host = new URL(session.backupURL).host; } catch { }
+    log(`MEDIA fallback ${session.id.slice(0, 8)} ${reason} -> ${host}`);
+    attempt(session.backupURL, 0);
+    return true;
   }
 
   function attempt(targetURL, hops) {
@@ -519,6 +548,7 @@ function forwardMediaRequest(req, res, session) {
       Object.assign(headers, session.headers || {});
     }
     if (rangeHeader && !headers.range) headers.range = Array.isArray(rangeHeader) ? rangeHeader[0] : String(rangeHeader);
+    if (!headers.accept) headers.accept = '*/*';
     if (!headers['accept-encoding']) headers['accept-encoding'] = 'identity';
 
     const lib = parsed.protocol === 'https:' ? https : http;
@@ -531,11 +561,19 @@ function forwardMediaRequest(req, res, session) {
       headers
     }, upstreamRes => {
       const status = upstreamRes.statusCode || 502;
+      if (status === 502 && !backupTried && session.backupURL && session.backupURL !== session.url) {
+        upstreamRes.resume();
+        if (attemptBackup('upstream 502')) return;
+      }
       if ([301, 302, 303, 307, 308].includes(status) && upstreamRes.headers.location && hops < 5) {
         upstreamRes.resume();
         let nextURL = '';
         try { nextURL = new URL(String(upstreamRes.headers.location), targetURL).toString(); } catch { }
-        if (!nextURL) { sendFailure(502, '重定向地址无效'); return; }
+        if (!nextURL) {
+          if (attemptBackup('bad redirect')) return;
+          sendFailure(502, '重定向地址无效');
+          return;
+        }
         attempt(nextURL, hops + 1);
         return;
       }
@@ -590,7 +628,10 @@ function forwardMediaRequest(req, res, session) {
       upstreamRes.on('error', error => { if (!res.writableEnded) res.destroy(error); });
       upstreamRes.pipe(res);
     });
-    upstreamReq.on('error', error => sendFailure(502, '媒体代理请求失败：' + (error?.message || error)));
+    upstreamReq.on('error', error => {
+      if (!res.headersSent && attemptBackup('upstream error ' + (error?.code || error?.message))) return;
+      sendFailure(502, '媒体代理请求失败：' + (error?.message || error));
+    });
     res.on('close', () => { if (!res.writableEnded) { try { upstreamReq.destroy(); } catch { } } });
     req.on('aborted', () => { try { upstreamReq.destroy(); } catch { } });
     upstreamReq.end();
@@ -663,13 +704,20 @@ const controlServer = http.createServer(async (req, res) => {
         return;
       }
       const pstState = decodeProxyPstState(target);
+      let sessionURL = target;
+      let backupURL = '';
+      if (pstState && /\/proxy\/baidu\//i.test(parsed.pathname || '')) {
+        sessionURL = pstState.url;
+        backupURL = target;
+      }
       const session = createMediaSession({
-        url: target,
+        url: sessionURL,
         headers: input.headers || {},
         fallbackHeaders: pstState ? pstState.headers : {},
+        backupURL,
         filename: input.filename || 'video'
       });
-      log(`MEDIA register ${session.id.slice(0, 8)} ${parsed.host} headers=${Object.keys(session.headers).length} pst=${pstState ? Object.keys(pstState.headers).length : 0}`);
+      log(`MEDIA register ${session.id.slice(0, 8)} ${parsed.host} headers=${Object.keys(session.headers).length} pst=${pstState ? Object.keys(pstState.headers).length : 0}${backupURL ? ' direct=baidu' : ''}`);
       reply(res, 200, { ok: true, url: mediaSessionURL(session), id: session.id });
       return;
     }

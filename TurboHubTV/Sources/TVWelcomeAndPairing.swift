@@ -151,6 +151,7 @@ struct TVCloudQRLoginOverlay: View {
     @State private var statusMessage = ""
     @State private var errorMessage: String?
     @State private var succeeded = false
+    @FocusState private var actionFocused: Bool
 
     private var qrImage: UIImage? {
         if let image = TVQRCodeRenderer.image(fromDataURL: session.task.qrImageDataURL) {
@@ -207,6 +208,7 @@ struct TVCloudQRLoginOverlay: View {
                         companion.clearQRLogin()
                     }
                     .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
+                    .focused($actionFocused)
                 } else {
                     HStack(spacing: 12) {
                         if !succeeded {
@@ -231,6 +233,7 @@ struct TVCloudQRLoginOverlay: View {
                             }
                         }
                         .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
+                        .focused($actionFocused)
                     }
                 }
             }
@@ -240,6 +243,12 @@ struct TVCloudQRLoginOverlay: View {
             .padding(40)
         }
         .preferredColorScheme(.dark)
+        .onAppear {
+            DispatchQueue.main.async { actionFocused = true }
+        }
+        .onChange(of: errorMessage) { _, _ in
+            DispatchQueue.main.async { actionFocused = true }
+        }
         .task(id: session.id) { await pollLoop() }
         .onDisappear {
             if !succeeded {
