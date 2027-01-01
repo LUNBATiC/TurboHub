@@ -31,6 +31,7 @@ final class TVMetadataHub {
 
     var revision = 0
     var artworkRevision = 0
+    var overrideRevision = 0
     var focusedPosterURL: String?
     var isSyncing = false
     var syncDone = 0
@@ -346,6 +347,7 @@ final class TVMetadataHub {
             TMDBOverrideStore.save(value, rootURL: rootURL, siteKey: siteKey, itemID: itemID)
         }
         artworkRevision &+= 1
+        overrideRevision &+= 1
         revision &+= 1
     }
 
@@ -354,6 +356,7 @@ final class TVMetadataHub {
         overrides.removeValue(forKey: k)
         TMDBOverrideStore.clear(rootURL: rootURL, siteKey: siteKey, itemID: itemID)
         artworkRevision &+= 1
+        overrideRevision &+= 1
         revision &+= 1
     }
 
@@ -379,6 +382,7 @@ final class TVMetadataHub {
         }
         scheduleCachePersist()
         artworkRevision &+= 1
+        if manualSelection { overrideRevision &+= 1 }
         revision &+= 1
     }
 
@@ -399,6 +403,7 @@ final class TVMetadataHub {
         cache.removeValue(forKey: k)
         scheduleCachePersist()
         artworkRevision &+= 1
+        overrideRevision &+= 1
         revision &+= 1
         if let item = wallEntries[k]?.item {
             refresh(item: item, siteKey: siteKey)

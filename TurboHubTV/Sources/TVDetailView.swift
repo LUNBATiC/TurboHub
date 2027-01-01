@@ -115,7 +115,7 @@ struct TVDetailView: View {
             ))
             .environment(app)
         }
-        .onChange(of: app.tvMetadata.artworkRevision) { _, revision in
+        .onChange(of: app.tvMetadata.overrideRevision) { _, revision in
             guard revision != lastArtworkRevision else { return }
             lastArtworkRevision = revision
             if didLoad {
