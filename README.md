@@ -2,8 +2,8 @@
 
 ## 直接下载
 
-- **iPhone / iPad（iOS 26+）**：**[下载最新 IPA（v1.0.0 · 构建 35）](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHub-1.0.0-build35-unsigned.ipa)**
-- **Apple TV（tvOS 26+）**：**[下载最新 IPA（v1.0.0 · 构建 29）](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHubTV-1.0.0-build29-unsigned.ipa)**
+- **iPhone / iPad（iOS 26+）**：**[下载最新 IPA（v1.0.0 · 构建 36）](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHub-1.0.0-build36-unsigned.ipa)**
+- **Apple TV（tvOS 26+）**：**[下载最新 IPA（v1.0.0 · 构建 30）](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHubTV-1.0.0-build30-unsigned.ipa)**
 
 > 两个未签名安装包都在仓库根目录，文件名带版本号与构建号；每次更新都会替换为新版本文件。详细说明、文件大小与 SHA-256 见下方“下载安装包”。
 
@@ -15,26 +15,26 @@
 
 ### iPhone / iPad（iOS 26+）
 
-**[下载 TurboHub-1.0.0-build35-unsigned.ipa](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHub-1.0.0-build35-unsigned.ipa)**（24.6 MB）
+**[下载 TurboHub-1.0.0-build36-unsigned.ipa](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHub-1.0.0-build36-unsigned.ipa)**（24.6 MB）
 
-- iOS 版本：v1.0.0（构建 35）
+- iOS 版本：v1.0.0（构建 36）
 - 这是**未签名**开发包，需要用 AltStore、Sideloadly、ESign、TrollStore 等工具自签后安装。
 - 系统要求：iOS 26.0 或更高版本。
 - 文件也在仓库根目录，文件名带版本号与构建号。
-- SHA-256：`904c1c680c600ede5173cf6f240af18c9469817e6d9e36361b4898d5b753a7ae`
+- SHA-256：`a6a6db4cfbabb73a093d6b6c13988eb76df18937f344caff69c7b5769386cf1b`
 - 当前仓库根目录的 IPA 已包含播放交接修复；GitHub Actions 会在每次代码变更后重新构建并自动更新这里的大小、版本号与 SHA-256。
 - [Releases 页面](https://github.com/LUNBATiC/TurboHub/releases)同样是每次构建后重建的发行版，标题里的时间是本次构建时间（北京时间），说明里带文件大小与 SHA-256，方便确认是不是最新一版。
 - 也可以直接在 FreeMilk 里点 **Run** 在云模拟器中运行；GitHub Releases 的自动构建发布由 Actions 生成。
 
 ### Apple TV（tvOS 26+）
 
-**[下载 TurboHubTV-1.0.0-build29-unsigned.ipa](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHubTV-1.0.0-build29-unsigned.ipa)**（25.5 MB）
+**[下载 TurboHubTV-1.0.0-build30-unsigned.ipa](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHubTV-1.0.0-build30-unsigned.ipa)**（25.5 MB）
 
-- tvOS 版本：v1.0.0（构建 29）
+- tvOS 版本：v1.0.0（构建 30）
 - 这是**未签名** tvOS 开发包（IPA 结构：`Payload/TurboHub.app`），需要用支持 tvOS 的签名工具或 Xcode 使用 Apple 开发者签名安装到已注册的 Apple TV。
 - 系统要求：tvOS 26.0 或更高版本。
 - 文件也在仓库根目录，文件名带版本号与构建号。
-- **tvOS SHA-256**：`0771a97822a9edf9919856f93b70804e3f642399a34b257e16599dbe4e90d785`
+- **tvOS SHA-256**：`3dff3dfd03dd4ef99fadad3095eed4dff7761e95091fcb7b56b5e1a8980abeb3`
 - GitHub Actions 的 “Build unsigned tvOS app” 会在每次 tvOS 相关变更后重新构建，并自动更新这里的大小、版本号与 SHA-256；工件文件名同样带版本号与构建号。
 
 ## 已实现功能
