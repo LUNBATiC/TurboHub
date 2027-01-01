@@ -403,3 +403,64 @@ struct ErrorNoticeCard: View {
         .glassCard(radius: 22)
     }
 }
+
+// MARK: - Launch poster
+
+/// Full-screen random library poster shown while the app connects on launch.
+struct LaunchPosterSplashView: View {
+    let posterURL: String?
+    let origin: String?
+    var showsProgress: Bool = true
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                Color(hex: 0x0B0911)
+                if ImageURL.resolve(posterURL, origin: origin) != nil {
+                    #if os(tvOS)
+                    PosterImage(rawURL: posterURL)
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                        .clipped()
+                        .blur(radius: 42)
+                        .scaleEffect(1.12)
+                        .opacity(0.72)
+                    PosterImage(rawURL: posterURL)
+                        .frame(
+                            width: min(geometry.size.height * 0.66, geometry.size.width),
+                            height: geometry.size.height
+                        )
+                        .clipped()
+                        .shadow(color: .black.opacity(0.5), radius: 30, x: 0, y: 16)
+                    #else
+                    PosterImage(rawURL: posterURL)
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                        .clipped()
+                    #endif
+                }
+                LinearGradient(
+                    colors: [
+                        Color.black.opacity(0.18),
+                        Color.clear,
+                        Color.black.opacity(0.34)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .allowsHitTesting(false)
+                if showsProgress {
+                    VStack {
+                        Spacer()
+                        ProgressView()
+                            .tint(.white)
+                            .scaleEffect(1.1)
+                            .padding(.bottom, 42)
+                    }
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .environment(\.posterOrigin, origin)
+        }
+        .background(Color(hex: 0x0B0911))
+        .ignoresSafeArea()
+    }
+}

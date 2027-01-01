@@ -17,7 +17,7 @@ struct HomeBrowseView: View {
                 } else if let error = app.activationError {
                     ActivationErrorView(error: error, library: app.activeLibrary)
                 } else {
-                    ActivationLoadingView(library: app.activeLibrary)
+                    ActivationLoadingView()
                 }
             }
 
@@ -31,6 +31,18 @@ struct HomeBrowseView: View {
                 )
                 .padding(.leading, 18)
                 .padding(.bottom, 14)
+            }
+
+            if let session = app.session, app.activationError == nil,
+               session.items.isEmpty, !session.hasLoadedSite, session.loadError == nil {
+                LaunchPosterSplashView(
+                    posterURL: app.launchPosterURL,
+                    origin: session.posterOrigin,
+                    showsProgress: false
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.opacity)
+                .zIndex(20)
             }
 
             if showSourcePicker, let session = app.session, app.activationError == nil {
@@ -66,44 +78,26 @@ struct HomeBrowseView: View {
             ConnectLibraryView(context: .sheet)
                 .environment(app)
         }
-        .task { await app.bootstrap() }
+        .task {
+            app.prepareLaunchPoster()
+            await app.bootstrap()
+        }
     }
 }
 
 // MARK: - Activation states
 
 private struct ActivationLoadingView: View {
-    let library: MediaLibrary?
+    @Environment(AppModel.self) private var app
 
     var body: some View {
-        VStack(spacing: 18) {
-            Spacer()
-            if let library {
-                ZStack {
-                    Circle()
-                        .fill(.ultraThinMaterial)
-                    Circle().strokeBorder(Color.thAccent.opacity(0.45), lineWidth: 1)
-                    Text(library.emoji)
-                        .font(.system(size: 38))
-                }
-                .frame(width: 92, height: 92)
-                .shadow(color: Color.thAccent.opacity(0.22), radius: 24, x: 0, y: 10)
-                Text(library.displayName)
-                    .font(.system(size: 23, weight: .bold))
-                    .foregroundStyle(Color.thText)
-                SpinnerLabel(text: library.kind == .catPaw ? "正在启动本机运行时并读取 /config…" : "正在连接 Open 服务…")
-                Text(library.kind == .catPaw ? "猫源脚本首次启动通常需要几秒；只有你已确认信任的脚本才会运行。" : "正在读取站点列表。")
-                    .font(.thCaption(12.5))
-                    .foregroundStyle(Color.thTertiary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 34)
-            } else {
-                SpinnerLabel(text: "正在准备媒体库…")
-            }
-            Spacer()
-            Spacer()
-        }
+        LaunchPosterSplashView(
+            posterURL: app.launchPosterURL,
+            origin: app.session?.posterOrigin ?? app.activeLibrary?.endpoint?.baseURL,
+            showsProgress: true
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { app.prepareLaunchPoster() }
     }
 }
 

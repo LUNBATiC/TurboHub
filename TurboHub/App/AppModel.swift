@@ -100,6 +100,7 @@ final class AppModel {
     var isActivating = false
     var activationError: SourceFailure?
     var didBootstrap = false
+    var launchPosterURL: String?
 
     var pinnedCloudLibraryID: UUID?
 
@@ -108,6 +109,7 @@ final class AppModel {
 
     private static let activeLibraryKey = "TurboHub.activeLibraryID"
     private static let pinnedCloudLibraryKey = "TurboHub.pinnedCloudLibraryID"
+    private static let lastLaunchPosterKey = "TurboHub.lastLaunchPosterURL"
 
     init(repository: LibraryRepository = LibraryRepository(rootURL: LibraryRepository.defaultRootURL())) {
         self.repository = repository
@@ -131,6 +133,66 @@ final class AppModel {
            libraries.contains(where: { $0.id == pinned && $0.kind == .catPaw }) {
             pinnedCloudLibraryID = pinned
         }
+        prepareLaunchPoster()
+    }
+
+    // MARK: - Launch poster
+
+    /// Picks one saved library poster for the launch screen. The choice stays fixed for this app launch and
+    /// differs from the previous launch whenever more than one poster is available.
+    func prepareLaunchPoster() {
+        guard launchPosterURL == nil else { return }
+        let candidates = launchPosterCandidates()
+        guard !candidates.isEmpty else { return }
+        let defaults = UserDefaults.standard
+        let last = defaults.string(forKey: Self.lastLaunchPosterKey)
+        var pool = candidates
+        if pool.count > 1, let last {
+            let others = pool.filter { $0 != last }
+            if !others.isEmpty { pool = others }
+        }
+        guard let picked = pool.randomElement() else { return }
+        launchPosterURL = picked
+        defaults.set(picked, forKey: Self.lastLaunchPosterKey)
+    }
+
+    private func launchPosterCandidates() -> [String] {
+        let origin = session?.posterOrigin ?? activeLibrary?.endpoint?.baseURL
+        var seen = Set<String>()
+        var posters: [String] = []
+        func add(_ raw: String?) {
+            guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return }
+            guard let url = ImageURL.resolve(raw, origin: origin) else { return }
+            if seen.insert(url.absoluteString).inserted {
+                posters.append(raw)
+            }
+        }
+        let entries = tvMetadata.wallEntries.values.sorted { $0.lastSeenAt > $1.lastSeenAt }
+        for entry in entries {
+            add(tvMetadata.posterURL(for: entry.item, siteKey: entry.siteKey))
+        }
+        for favorite in favorites {
+            add(favorite.posterURL)
+        }
+        for entry in history {
+            add(entry.posterURL)
+        }
+        for collection in collections {
+            for entry in collection.items {
+                add(entry.posterURL)
+            }
+        }
+        if let session {
+            for item in session.items {
+                add(item.poster)
+            }
+        }
+        if posters.isEmpty {
+            for cached in tvMetadata.cache.values {
+                add(cached.posterURL)
+            }
+        }
+        return posters
     }
 
     func setPinnedCloudLibrary(_ id: UUID?) {

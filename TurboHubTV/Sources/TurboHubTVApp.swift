@@ -80,6 +80,7 @@ struct TVRootView: View {
         }
         .animation(.spring(response: 0.36, dampingFraction: 0.86), value: app.banner)
         .task {
+            app.prepareLaunchPoster()
             await companion.start(app: app)
             await app.bootstrap()
         }

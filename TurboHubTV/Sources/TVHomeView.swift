@@ -68,21 +68,25 @@ struct TVHomeView: View {
                 }
                 .padding(.horizontal, 48)
             } else {
-                VStack(spacing: 22) {
-                    ProgressView()
-                        .tint(Color.thAccent)
-                        .scaleEffect(1.8)
-                    Text(app.activeLibrary.map { "正在连接 \($0.emoji) \($0.displayName)…" } ?? "正在准备媒体库…")
-                        .font(.system(size: 28, weight: .semibold))
-                        .foregroundStyle(Color.thText)
-                    Text("猫源脚本首次启动可能需要几秒")
-                        .font(.system(size: 19))
-                        .foregroundStyle(Color.thSecondary)
-                }
+                LaunchPosterSplashView(
+                    posterURL: app.launchPosterURL,
+                    origin: app.session?.posterOrigin ?? app.activeLibrary?.endpoint?.baseURL,
+                    showsProgress: true
+                )
+            }
+            if let session = app.session, app.activationError == nil,
+               session.items.isEmpty, !session.hasLoadedSite, session.loadError == nil {
+                LaunchPosterSplashView(
+                    posterURL: app.launchPosterURL,
+                    origin: session.posterOrigin,
+                    showsProgress: false
+                )
+                .zIndex(4)
             }
         }
         .preferredColorScheme(.dark)
         .task {
+            app.prepareLaunchPoster()
             if let session = app.session, !session.hasLoadedSite, !session.isLoading, session.loadError == nil {
                 await session.loadSelectedSite()
             }
