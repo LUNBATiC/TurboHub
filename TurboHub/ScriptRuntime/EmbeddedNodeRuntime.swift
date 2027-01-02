@@ -180,6 +180,30 @@ actor NodeHostClient {
         return TransportResponse(status: decoded.status ?? 200, data: body, elapsedMs: elapsed)
     }
 
+    /// Force-reloads the running CatPaw bundle in place. The Node host reuses the previous loopback port when
+    /// possible, restarts the script and clears every in-memory cache (including play-link caches).
+    func reloadBundle(scriptPath: String, configPath: String?, profileDirectory: String) async throws -> Int {
+        let info = try await ensureStarted()
+        let payload = NodeCallRequest(
+            script: scriptPath,
+            config: configPath,
+            profile: profileDirectory,
+            kind: "reload",
+            api: nil,
+            route: nil,
+            body: nil,
+            timeoutMs: 75_000,
+            method: "POST"
+        )
+        do {
+            _ = try await send(payload, using: info)
+        } catch let failure as SourceFailure where Self.isControlConnectionFailure(failure) {
+            let fresh = try await relisten(from: info)
+            _ = try await send(payload, using: fresh)
+        }
+        return latestBundlePort
+    }
+
     /// Calls a `/website/api/...` endpoint inside the running CatPaw bundle (credentials, QR login, settings).
     func requestWebAPI(scriptPath: String, configPath: String?, profileDirectory: String, method: String, path: String, body: JSONValue?, timeout: TimeInterval) async throws -> TransportResponse {
         let info = try await ensureStarted()

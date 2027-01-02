@@ -23,6 +23,11 @@ public actor OpenAPIClient {
         return config
     }
 
+    /// Forgets which sites were initialized, so the next request re-runs `/init` after a bundle reload.
+    public func resetInitializedSites() {
+        initializedSites.removeAll()
+    }
+
     public func initialize(site: OpenSite) async throws {
         let key = site.id
         if initializedSites.contains(key) { return }

@@ -1721,6 +1721,7 @@ final class AppModel {
         let result = CloudLoginPollResult(terminal: terminal, status: status, message: message)
         if result.succeeded, let library = cloudRuntimeLibrary() {
             syncSharedCredentials(from: library.id)
+            await refreshCloudPlayCache()
             log(.success, stage: "网盘账号", message: "登录成功并已同步到所有猫源", detail: "\(provider) · \(message)")
         }
         return result
@@ -1739,11 +1740,35 @@ final class AppModel {
         let body = JSONValue.object(values.mapValues { .string($0) })
         let json = try await cloudWebRequest(method: "PUT", path: path, body: body, timeout: 35, syncAfter: true)
         log(.info, stage: "网盘账号", message: json["msg"]?.text ?? "已保存网盘登录信息", detail: path)
+        await refreshCloudPlayCache()
     }
 
     func deleteCloudCredential(path: String) async throws {
         let json = try await cloudWebRequest(method: "DELETE", path: path, timeout: 35, syncAfter: true)
         log(.info, stage: "网盘账号", message: json["msg"]?.text ?? "已清除网盘登录信息", detail: path)
+        await refreshCloudPlayCache()
+    }
+
+    /// CatPaw bundles cache resolved play links in memory with no expiry, and the cache key does not include
+    /// the account cookie. After credentials change, restart the bundle so stale dlinks (for example Baidu
+    /// links signed under an older session) are never returned again.
+    private func refreshCloudPlayCache() async {
+        guard let library = cloudCredentialLibrary() ?? cloudRuntimeLibrary(),
+              let context = try? cloudBundleContext(for: library) else { return }
+        do {
+            let port = try await NodeHostClient.shared.reloadBundle(
+                scriptPath: context.script,
+                configPath: context.config,
+                profileDirectory: context.profile
+            )
+            if let session, session.libraryID == library.id {
+                if port > 0 { session.runtimePort = port }
+                await session.client.resetInitializedSites()
+            }
+            log(.info, stage: "网盘账号", message: "已清空猫源取链缓存，旧播放链接会重新解析", detail: "\(library.displayName) · 端口 \(port)")
+        } catch {
+            log(.error, stage: "网盘账号", message: "清空猫源取链缓存失败", detail: error.readableMessage)
+        }
     }
 
     // MARK: - Diagnostics helpers

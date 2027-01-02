@@ -104,9 +104,11 @@ globalThis.ENV = Object.freeze({
 
 let factoryServers = [];
 let rawListens = new WeakMap();
+let preferredListenPort = 0;
 
 // CatPawOpen bundles build a Fastify server on the server returned by this factory. We force loopback and an
-// ephemeral port regardless of the port the bundle asks for.
+// ephemeral port regardless of the port the bundle asks for. A forced reload may ask to reuse the previous
+// port so active session URLs (poster proxy, website) keep working.
 globalThis.catServerFactory = handler => {
   const server = http.createServer(function (req, res) {
     const fail = error => {
@@ -124,21 +126,50 @@ globalThis.catServerFactory = handler => {
   rawListens.set(server, server.listen.bind(server));
   server.listen = (...args) => {
     const callback = args.find(arg => typeof arg === 'function');
-    return rawListens.get(server)(0, '127.0.0.1', callback);
+    const requested = preferredListenPort;
+    preferredListenPort = 0;
+    const rawListen = rawListens.get(server);
+    if (requested > 0) {
+      const onError = error => {
+        if (error?.code === 'EADDRINUSE') {
+          server.removeListener('error', onError);
+          log(`LISTEN retry ${requested} busy, using ephemeral`);
+          rawListen(0, '127.0.0.1', () => callback?.());
+        }
+      };
+      server.once('error', onError);
+      return rawListen(requested, '127.0.0.1', () => {
+        server.removeListener('error', onError);
+        callback?.();
+      });
+    }
+    return rawListen(0, '127.0.0.1', callback);
   };
   factoryServers.push(server);
   return server;
 };
 
+const PLAY_LINK_CACHE_TTL_MS = 60 * 60 * 1000;
 let active = null;
 
-function stopActive() {
+async function stopActive() {
   if (!active) return;
   const previous = active;
   active = null;
   try { if (typeof previous.module?.stop === 'function') previous.module.stop(); } catch (error) { log('STOP ' + error.message); }
   for (const server of previous.servers || []) {
-    try { server.closeAllConnections?.(); server.close(); } catch { }
+    try { server.closeAllConnections?.(); } catch { }
+  }
+  for (const server of previous.servers || []) {
+    await new Promise(resolve => {
+      let settled = false;
+      const done = () => { if (!settled) { settled = true; resolve(); } };
+      try {
+        if (!server.listening) { done(); return; }
+        server.close(() => done());
+      } catch { done(); }
+      setTimeout(done, 800);
+    });
   }
   try {
     delete requireCacheEntry(previous.script);
@@ -161,7 +192,7 @@ async function loadBundle({ script, config, profile }) {
   const stat = fs.statSync(script);
   const key = `${script}|${stat.size}|${stat.mtimeMs}|${config || ''}|${profile || ''}`;
   if (active && active.key === key) return active;
-  stopActive();
+  await stopActive();
 
   const profileDir = profile || path.join(root, 'profile');
   fs.mkdirSync(profileDir, { recursive: true });
@@ -285,7 +316,20 @@ function bundleFetch(instance, routePath, init, timeoutMs) {
 }
 
 async function handleCall(input) {
+  const isPlay = input.kind === 'site' && String(input.route || '') === 'play';
+  const cacheExpired = isPlay && active && (Date.now() - Number(active.startedAt || 0)) > PLAY_LINK_CACHE_TTL_MS;
+  const forceReload = input.kind === 'reload' || input.forceReload === true || cacheExpired;
+  if (forceReload) {
+    const previousPort = active?.port || 0;
+    if (cacheExpired) log(`CACHE play links expired after ${Math.round((Date.now() - active.startedAt) / 60000)} min, reloading ${path.basename(active.script)}`);
+    await stopActive();
+    if (previousPort > 0) preferredListenPort = previousPort;
+  }
   const instance = await loadBundle(input);
+  if (input.kind === 'reload') {
+    log(`RELOAD ${path.basename(instance.script)} on 127.0.0.1:${instance.port}`);
+    return { ok: true, port: instance.port, warning: instance.warning || undefined, elapsedMs: 0 };
+  }
   if (input.kind === 'config') {
     const result = await bundleFetch(instance, '/config', { method: 'GET' }, Number(input.timeoutMs) || 30000, true);
     return { ...result, port: instance.port, warning: instance.warning || undefined };
@@ -315,6 +359,17 @@ async function handleCall(input) {
   }
   const body = input.body === undefined || input.body === null ? {} : input.body;
   const timeoutMs = Math.min(120_000, Math.max(3_000, Number(input.timeoutMs) || 55_000));
+  if (cacheExpired) {
+    // The bundle was just restarted to drop expired play-link cache; re-run the site's init once.
+    const initRoute = `${api}/init`;
+    try {
+      await bundleFetch(instance, initRoute, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}'
+      }, 18_000, false);
+    } catch { }
+  }
   const result = await bundleFetch(instance, `${api}/${route}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
