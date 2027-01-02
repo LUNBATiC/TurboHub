@@ -144,6 +144,14 @@ struct TVHomeView: View {
         .preferredColorScheme(.dark)
         .focusEffectDisabled()
         .ignoresSafeArea(.container)
+        .onAppear {
+            guard homeFocus == nil, !shelves.isEmpty || !recommendations.isEmpty else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                if homeFocus == nil && !showActionPanel && !showSitePicker {
+                    homeFocus = recommendations.isEmpty ? .menu : .hero
+                }
+            }
+        }
         .onChange(of: showSitePicker) { _, open in
             if !open { homeFocus = .menu }
         }
@@ -267,8 +275,13 @@ struct TVHomeView: View {
             shelves.append(Shelf(id: "all", title: session.sectionTitle, items: latest, category: session.selectedCategory, page: session.currentPage, hasMore: session.hasMore))
         }
         rowsEnabled = true
+        let initialFocus: HomeFocus = recommendations.isEmpty ? .menu : .hero
         if !showActionPanel && !showSitePicker && homeFocus == nil {
-            homeFocus = recommendations.isEmpty ? .menu : .hero
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                if homeFocus == nil && !showActionPanel && !showSitePicker {
+                    homeFocus = initialFocus
+                }
+            }
         }
         for category in session.home?.categories ?? [] {
             guard !Task.isCancelled else { preparedKey = ""; return }
@@ -425,20 +438,26 @@ struct TVHomeView: View {
                                 .font(.system(size: 21, weight: .semibold))
                                 .foregroundStyle(.white.opacity(0.88))
                                 .lineLimit(1)
+                        } else {
+                            Color.clear.frame(height: 25)
                         }
-                        if let overview {
-                            let trimmed = overview.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if !trimmed.isEmpty {
-                                Text(trimmed)
-                                    .font(.system(size: 20))
-                                    .foregroundStyle(.white.opacity(0.88))
-                                    .lineSpacing(3)
-                                    .lineLimit(2)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(maxWidth: width * 0.45, alignment: .leading)
+                        Group {
+                            if let overview {
+                                let trimmed = overview.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !trimmed.isEmpty {
+                                    Text(trimmed)
+                                        .font(.system(size: 20))
+                                        .foregroundStyle(.white.opacity(0.88))
+                                        .lineSpacing(3)
+                                        .lineLimit(2)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .frame(maxWidth: width * 0.45, alignment: .leading)
+                                }
                             }
                         }
+                        .frame(height: 50, alignment: .topLeading)
                         heroRatingsRow(item: item, siteKey: siteKey)
+                            .frame(height: 26, alignment: .leading)
                     }
                     .padding(.leading, 52)
                     .padding(.trailing, 60)
@@ -578,6 +597,7 @@ struct TVHomeView: View {
             Text(title)
                 .font(.system(size: 30, weight: .bold))
                 .foregroundStyle(.white)
+                .lineLimit(1)
                 .padding(.leading, 52)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 18) {
@@ -587,7 +607,7 @@ struct TVHomeView: View {
                             app.path.append(.detail(MediaRoute(siteKey: siteKey, item: item)))
                         } label: {
                             TVPosterCard(item: item, siteKey: siteKey, source: sourceLabel(siteKey: siteKey, index: index, section: sectionKey))
-                                .frame(width: 224)
+                                .frame(width: 232)
                         }
                         .buttonStyle(TVBareStyle())
                         .zIndex(homeFocus == Optional(focusValue) ? 1 : 0)
@@ -604,7 +624,7 @@ struct TVHomeView: View {
             }
             .focusSection()
             .scrollClipDisabled()
-            .frame(height: sectionKey == "watching" ? 384 : 456)
+            .frame(height: 470)
         }
         .id("section-\(sectionKey)")
     }
@@ -658,7 +678,7 @@ struct TVHomeView: View {
             }
             .focusSection()
             .scrollClipDisabled()
-            .frame(height: sectionKey == "watching" ? 384 : 456)
+            .frame(height: 384)
         }
         .id("section-\(sectionKey)")
     }

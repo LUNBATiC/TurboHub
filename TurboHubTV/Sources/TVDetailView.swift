@@ -205,6 +205,14 @@ struct TVDetailView: View {
         .onChange(of: selectedLineIndex) { _, _ in
             selectedQualityTab = nil
         }
+        .onChange(of: playbackTarget == nil) { _, closed in
+            guard closed, !isLoading, detailFocus == nil else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                if detailFocus == nil {
+                    detailFocus = (currentLine != nil) ? .heroPlay : .back
+                }
+            }
+        }
     }
 
     // MARK: - Hero
@@ -529,6 +537,12 @@ private struct TVPlayerChoiceLabel: View {
                 Text("暂无线路")
                     .font(.system(size: 20))
                     .foregroundStyle(Color.thSecondary)
+            } else if lines.count == 1, let only = lines.first {
+                Text(only.name)
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.78))
+                    .lineLimit(1)
+                    .padding(.vertical, 6)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {

@@ -134,6 +134,12 @@ struct TVPosterWallView: View {
             try? await Task.sleep(nanoseconds: 160_000_000)
             if focusedEntryKey == nil { focusedEntryKey = first }
         }
+        .onAppear {
+            guard focusedEntryKey == nil, let first = filtered.first?.key else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                if focusedEntryKey == nil { focusedEntryKey = first }
+            }
+        }
         .sheet(item: $editingEntry) { entry in
             TVPosterEditorView(entry: entry)
                 .environment(app)

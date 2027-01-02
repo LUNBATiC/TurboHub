@@ -226,7 +226,7 @@ struct TVHeroArtwork: View {
             .overlay(LinearGradient(colors: [.clear, .black.opacity(0.22), Color(hex: 0x0B0B18)], startPoint: .top, endPoint: .bottom))
             .overlay(LinearGradient(colors: [.black.opacity(0.52), .clear], startPoint: .leading, endPoint: .center))
             .animation(.easeInOut(duration: 0.68), value: displayedKey)
-            .task(id: [url, fallback, origin]) {
+            .task(id: "\(url ?? "")|\(fallback ?? "")|\(origin ?? "")") {
                 for raw in [url, fallback] {
                     guard let resolved = ImageURL.resolve(raw, origin: origin),
                           let (data, _) = try? await URLSession.shared.data(from: resolved),
