@@ -418,9 +418,13 @@ function decodeProxyPstState(rawUrl) {
           if (state && typeof state === 'object') {
             const rawUpstream = state.url ?? state.u ?? state.link;
             if (rawUpstream) {
+              let headerSource = state.headers ?? state.header ?? {};
+              if (typeof headerSource === 'string') {
+                try { headerSource = JSON.parse(headerSource); } catch { headerSource = {}; }
+              }
               return {
                 url: normalizeUpstreamURL(rawUpstream),
-                headers: normalizeHeaderMap(state.headers || state.header || {})
+                headers: normalizeHeaderMap(headerSource)
               };
             }
           }
@@ -571,7 +575,10 @@ function proxiedChildURL(parent, rawReference, fallbackName) {
     url: absolute,
     headers: parent.headers,
     fallbackHeaders: parent.fallbackHeaders,
-    filename: name
+    filename: name,
+    baidu: parent.baidu,
+    baiduCookie: parent.baiduCookie,
+    baiduUserAgent: parent.baiduUserAgent
   });
   return mediaSessionURL(child);
 }
@@ -644,6 +651,11 @@ function forwardMediaRequest(req, res, session) {
   if (session.baidu) {
     addCandidate(session.url, enhanceBaiduHeaders(primaryHeaders, session, null));
     addCandidate(session.url, enhanceBaiduHeaders(primaryHeaders, session, BAIDU_BROWSER_UA));
+    if (!primaryIsLoopback) {
+      const pstHeaders = { ...(session.fallbackHeaders || {}) };
+      addCandidate(session.url, pstHeaders);
+      addCandidate(session.url, enhanceBaiduHeaders(pstHeaders, session, null));
+    }
   }
   if (session.backupURL && session.backupURL !== session.url) {
     const backupHeaders = { ...(session.headers || {}) };
@@ -699,6 +711,10 @@ function forwardMediaRequest(req, res, session) {
       return;
     }
     const headers = { ...candidate.headers };
+    if (hops > 0) {
+      const redirected = { ...(session.fallbackHeaders || {}), ...headers };
+      Object.assign(headers, session.baidu ? enhanceBaiduHeaders(redirected, session, null) : redirected);
+    }
     const headProbe = method === 'HEAD' && candidate.headAsRange;
     const upstreamMethod = headProbe ? 'GET' : method;
     if (rangeHeader && !candidate.ignoreRange && !headers.range) {
