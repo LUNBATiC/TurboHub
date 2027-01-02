@@ -139,13 +139,23 @@ struct TVHomeView: View {
             }
 
             if showSitePicker, let session = app.session {
-                Color.black.opacity(0.20).ignoresSafeArea()
-                TVSitePickerSheet(session: session, isOpen: $showSitePicker)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(.leading, 20)
-                    .padding(.vertical, 14)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
-                    .zIndex(21)
+                GeometryReader { geometry in
+                    let margin = max(28, min(120, geometry.size.width * 0.05))
+                    let verticalMargin = max(20, geometry.size.height * 0.04)
+                    ZStack(alignment: .topLeading) {
+                        Color.black.opacity(0.20)
+                            .contentShape(Rectangle())
+                            .onTapGesture { showSitePicker = false }
+                        TVSitePickerSheet(session: session, isOpen: $showSitePicker)
+                            .frame(width: min(580, max(320, geometry.size.width - margin * 2)), alignment: .topLeading)
+                            .padding(.leading, margin)
+                            .padding(.vertical, verticalMargin)
+                    }
+                    .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+                }
+                .ignoresSafeArea()
+                .transition(.move(edge: .leading).combined(with: .opacity))
+                .zIndex(21)
             }
 
             if let shelf = expandedShelf, let session = app.session {
@@ -214,7 +224,7 @@ struct TVHomeView: View {
                 ScrollViewReader { reader in
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 0) {
-                            heroSection(session: session, width: geometry.size.width, height: geometry.size.height * 0.58)
+                            heroSection(session: session, width: geometry.size.width, height: geometry.size.height * 0.75)
                                 .id("home-top")
 
                             if session.isLoading && session.items.isEmpty && !session.hasLoadedSite {

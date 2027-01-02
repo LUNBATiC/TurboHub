@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 extension Color {
     init(hex: UInt32, alpha: Double = 1) {
@@ -11,6 +12,8 @@ extension Color {
     static let thAccent = Color(hex: 0xE9A23B)
     static let thAccentBright = Color(hex: 0xF4B85A)
     static let thAccentDeep = Color(hex: 0xC47A1E)
+    /// Dark purple-red focus outline used across Apple TV cards and buttons.
+    static let thFocus = Color(hex: 0x9E1B8B)
     static let thBackground = Color(hex: 0x0E0B12)
     static let thCard = Color(hex: 0x1A171F)
     static let thText = Color(hex: 0xF6F3F8)
@@ -418,19 +421,9 @@ struct LaunchPosterSplashView: View {
                 Color(hex: 0x0B0911)
                 if ImageURL.resolve(posterURL, origin: origin) != nil {
                     #if os(tvOS)
-                    PosterImage(rawURL: posterURL)
+                    TVLaunchSplashArtwork(posterURL: posterURL, origin: origin)
                         .frame(width: geometry.size.width, height: geometry.size.height)
                         .clipped()
-                        .blur(radius: 42)
-                        .scaleEffect(1.12)
-                        .opacity(0.72)
-                    PosterImage(rawURL: posterURL)
-                        .frame(
-                            width: min(geometry.size.height * 0.66, geometry.size.width),
-                            height: geometry.size.height
-                        )
-                        .clipped()
-                        .shadow(color: .black.opacity(0.5), radius: 30, x: 0, y: 16)
                     #else
                     PosterImage(rawURL: posterURL)
                         .frame(width: geometry.size.width, height: geometry.size.height)
@@ -464,3 +457,40 @@ struct LaunchPosterSplashView: View {
         .ignoresSafeArea()
     }
 }
+
+#if os(tvOS)
+/// Landscape splash artwork for the TV screen: the sharp image keeps its whole frame, with a blurred
+/// full-bleed copy of the same artwork behind it filling the widescreen canvas.
+private struct TVLaunchSplashArtwork: View {
+    let posterURL: String?
+    let origin: String?
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            Color(hex: 0x0B0911)
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .blur(radius: 32)
+                    .scaleEffect(1.06)
+                    .opacity(0.74)
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: "\(posterURL ?? "")|\(origin ?? "")") {
+            guard let url = ImageURL.resolve(posterURL, origin: origin),
+                  let (data, _) = try? await URLSession.shared.data(from: url),
+                  let loaded = UIImage(data: data), !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.35)) {
+                image = loaded
+            }
+        }
+    }
+}
+#endif

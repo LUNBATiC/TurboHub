@@ -656,7 +656,7 @@ struct TVSitePickerSheet: View {
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 28)
-        .frame(width: 580)
+        .frame(maxWidth: 580, alignment: .topLeading)
         .frame(maxHeight: .infinity, alignment: .topLeading)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
         .background(
@@ -679,8 +679,6 @@ struct TVSitePickerSheet: View {
                 )
         )
         .shadow(color: .black.opacity(0.34), radius: 30, x: 10, y: 16)
-        .padding(.vertical, 20)
-        .padding(.leading, 12)
         .onAppear {
             let target = session.selectedSite?.key ?? session.sites.first?.key
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {

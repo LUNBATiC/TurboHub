@@ -37,7 +37,7 @@ struct TVLift: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .stroke(Color.thAccent.opacity(focused ? 1 : 0), lineWidth: width))
+                .stroke(Color.thFocus.opacity(focused ? 1 : 0), lineWidth: width))
             .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 24, y: 10)
             .scaleEffect(focused ? scale : 1)
             .animation(.easeOut(duration: 0.2), value: focused)

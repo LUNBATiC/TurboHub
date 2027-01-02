@@ -160,38 +160,56 @@ final class AppModel {
         let origin = session?.posterOrigin ?? activeLibrary?.endpoint?.baseURL
         var seen = Set<String>()
         var posters: [String] = []
-        func add(_ raw: String?) {
+        #if os(tvOS)
+        var backdrops: [String] = []
+        #endif
+        func add(_ raw: String?, to list: inout [String]) {
             guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return }
             guard let url = ImageURL.resolve(raw, origin: origin) else { return }
             if seen.insert(url.absoluteString).inserted {
-                posters.append(raw)
+                list.append(raw)
             }
+        }
+        func addArtwork(siteKey: String, itemID: String, poster: String?) {
+            #if os(tvOS)
+            // Apple TV splash prefers a widescreen TMDB backdrop; portrait posters are only a fallback.
+            if let custom = tvMetadata.override(siteKey: siteKey, itemID: itemID)?.backdropURL {
+                add(custom, to: &backdrops)
+            } else if let cached = tvMetadata.cached(siteKey: siteKey, itemID: itemID)?.backdropURL {
+                add(cached, to: &backdrops)
+            }
+            #endif
+            add(poster, to: &posters)
         }
         let entries = tvMetadata.wallEntries.values.sorted { $0.lastSeenAt > $1.lastSeenAt }
         for entry in entries {
-            add(tvMetadata.posterURL(for: entry.item, siteKey: entry.siteKey))
+            addArtwork(siteKey: entry.siteKey, itemID: entry.item.id, poster: tvMetadata.posterURL(for: entry.item, siteKey: entry.siteKey))
         }
         for favorite in favorites {
-            add(favorite.posterURL)
+            addArtwork(siteKey: favorite.siteKey, itemID: favorite.itemID, poster: favorite.posterURL)
         }
         for entry in history {
-            add(entry.posterURL)
+            addArtwork(siteKey: entry.siteKey, itemID: entry.itemID, poster: entry.posterURL)
         }
         for collection in collections {
             for entry in collection.items {
-                add(entry.posterURL)
+                addArtwork(siteKey: entry.siteKey, itemID: entry.itemID, poster: entry.posterURL)
             }
         }
         if let session {
+            let siteKey = session.selectedSite?.key ?? ""
             for item in session.items {
-                add(item.poster)
+                addArtwork(siteKey: siteKey, itemID: item.id, poster: item.poster)
             }
         }
         if posters.isEmpty {
             for cached in tvMetadata.cache.values {
-                add(cached.posterURL)
+                add(cached.posterURL, to: &posters)
             }
         }
+        #if os(tvOS)
+        if !backdrops.isEmpty { return backdrops }
+        #endif
         return posters
     }
 

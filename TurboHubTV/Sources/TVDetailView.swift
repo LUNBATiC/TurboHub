@@ -71,7 +71,7 @@ struct TVDetailView: View {
                 ScrollViewReader { proxy in
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 0) {
-                            hero(detail: detail, width: geometry.size.width)
+                            hero(detail: detail, width: geometry.size.width, height: geometry.size.height * 0.75)
                             if isLoading {
                                 TVSpinnerRow(text: "正在读取详情…")
                                     .frame(maxWidth: .infinity, minHeight: 220)
@@ -218,8 +218,7 @@ struct TVDetailView: View {
 
     // MARK: - Hero
 
-    private func hero(detail: MediaDetail?, width: CGFloat) -> some View {
-        let height: CGFloat = 600
+    private func hero(detail: MediaDetail?, width: CGFloat, height: CGFloat) -> some View {
         let leftWidth = min(max(width * 0.44, 560), 760)
         return ZStack(alignment: .bottomLeading) {
             TVHeroArtwork(url: heroBackdrop, fallback: heroPoster)
@@ -941,7 +940,7 @@ private struct TVPlayerChoiceLabel: View {
                 .frame(width: 96, height: 96)
                 .clipShape(Circle())
                 .overlay(
-                    Circle().strokeBorder(Color.thAccent.opacity(focused ? 1 : 0), lineWidth: 4)
+                    Circle().strokeBorder(Color.thFocus.opacity(focused ? 1 : 0), lineWidth: 4)
                 )
                 .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 18, y: 8)
                 .scaleEffect(focused ? 1.10 : 1)
