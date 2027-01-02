@@ -2,7 +2,7 @@
 
 ## 直接下载
 
-- **iPhone / iPad（iOS 26+）**：**[下载最新 IPA（v1.0.0 · 构建 36）](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHub-1.0.0-build36-unsigned.ipa)**
+- **iPhone / iPad（iOS 26+）**：**[下载最新 IPA（v1.0.0 · 构建 38）](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHub-1.0.0-build38-unsigned.ipa)**
 - **Apple TV（tvOS 26+）**：**[下载最新 IPA（v1.0.0 · 构建 35）](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHubTV-1.0.0-build35-unsigned.ipa)**
 
 > 两个未签名安装包都在仓库根目录，文件名带版本号与构建号；每次更新都会替换为新版本文件。详细说明、文件大小与 SHA-256 见下方“下载安装包”。
@@ -15,13 +15,13 @@
 
 ### iPhone / iPad（iOS 26+）
 
-**[下载 TurboHub-1.0.0-build36-unsigned.ipa](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHub-1.0.0-build36-unsigned.ipa)**（24.6 MB）
+**[下载 TurboHub-1.0.0-build38-unsigned.ipa](https://github.com/LUNBATiC/TurboHub/raw/main/TurboHub-1.0.0-build38-unsigned.ipa)**（24.6 MB）
 
-- iOS 版本：v1.0.0（构建 36）
+- iOS 版本：v1.0.0（构建 38）
 - 这是**未签名**开发包，需要用 AltStore、Sideloadly、ESign、TrollStore 等工具自签后安装。
 - 系统要求：iOS 26.0 或更高版本。
 - 文件也在仓库根目录，文件名带版本号与构建号。
-- SHA-256：`a6a6db4cfbabb73a093d6b6c13988eb76df18937f344caff69c7b5769386cf1b`
+- SHA-256：`9f99b3541dbaf629b983268e9784517fa049adb55296aa3e313eabb18dd88b1f`
 - 当前仓库根目录的 IPA 已包含播放交接修复；GitHub Actions 会在每次代码变更后重新构建并自动更新这里的大小、版本号与 SHA-256。
 - [Releases 页面](https://github.com/LUNBATiC/TurboHub/releases)同样是每次构建后重建的发行版，标题里的时间是本次构建时间（北京时间），说明里带文件大小与 SHA-256，方便确认是不是最新一版。
 - 也可以直接在 FreeMilk 里点 **Run** 在云模拟器中运行；GitHub Releases 的自动构建发布由 Actions 生成。
