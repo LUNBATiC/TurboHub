@@ -439,6 +439,9 @@ function normalizeUpstreamURL(raw) {
   let text = String(raw || '').trim();
   if (!text) return '';
   text = text.replace(/&amp;/gi, '&');
+  // 百度 dlink：| 必须转义为 %7C，否则百度验签失败（未转义的 | 会触发
+  // 整条重编码，把签名里的 %2F/%3D 变成 %252F/%253D），上游 403 → 代理 502。
+  text = text.replace(/\|/g, '%7C');
   if (text.startsWith('//')) text = 'https:' + text;
   try {
     const parsed = new URL(text);
