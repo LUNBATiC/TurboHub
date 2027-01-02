@@ -17,6 +17,8 @@ struct TVHomeView: View {
     @State private var shelves: [Shelf] = []
     @State private var recommendations: [MediaItem] = []
     @State private var recent: [PlaybackHistoryEntry] = []
+    @State private var expandedShelf: Shelf?
+    @State private var expandedShelfSiteKey = ""
     private struct Shelf: Identifiable {
         let id: String
         let title: String
@@ -31,10 +33,15 @@ struct TVHomeView: View {
         case hero
         case menu
         case item(row: String, id: String)
+        case more(row: String)
 
         var rowKey: String? {
-            if case .item(let row, _) = self { return row }
-            return nil
+            switch self {
+            case .item(let row, _), .more(let row):
+                return row
+            case .hero, .menu:
+                return nil
+            }
         }
     }
 
@@ -45,7 +52,7 @@ struct TVHomeView: View {
                     .zIndex(0)
                 browseContent(session: session)
                     .id("\(session.libraryID)|\(session.selectedSiteID ?? "")")
-                    .disabled(showSitePicker || showActionPanel)
+                    .disabled(showSitePicker || showActionPanel || expandedShelf != nil)
                     .environment(\.posterOrigin, session.posterOrigin)
                     .task(id: "\(session.selectedSiteID ?? "")|\(session.selectedCategoryID ?? "home")|\(session.items.count)|\(session.items.last?.id ?? "")") {
                         let siteKey = session.selectedSite?.key ?? ""
@@ -140,6 +147,21 @@ struct TVHomeView: View {
                     .transition(.move(edge: .leading).combined(with: .opacity))
                     .zIndex(21)
             }
+
+            if let shelf = expandedShelf, let session = app.session {
+                TVShelfListView(
+                    title: shelf.title,
+                    siteKey: expandedShelfSiteKey.isEmpty ? (session.selectedSite?.key ?? "") : expandedShelfSiteKey,
+                    initialItems: shelf.items,
+                    category: shelf.category,
+                    initialPage: shelf.page,
+                    initialHasMore: shelf.hasMore,
+                    posterOrigin: session.posterOrigin,
+                    onClose: { closeExpandedShelf() }
+                )
+                .transition(.opacity)
+                .zIndex(30)
+            }
         }
         .preferredColorScheme(.dark)
         .focusEffectDisabled()
@@ -156,7 +178,9 @@ struct TVHomeView: View {
             if !open { homeFocus = .menu }
         }
         .onExitCommand {
-            if showActionPanel {
+            if expandedShelf != nil {
+                closeExpandedShelf()
+            } else if showActionPanel {
                 closeActionPanel(restoreFocus: true)
             } else if showSitePicker {
                 showSitePicker = false
@@ -205,6 +229,7 @@ struct TVHomeView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .ignoresSafeArea(.container, edges: .top)
                     .onChange(of: homeFocus) { old, next in
                         guard let next, old != nil else { return }
                         if let row = next.rowKey, row != old?.rowKey, rowsEnabled {
@@ -561,44 +586,56 @@ struct TVHomeView: View {
         let siteKey = session.selectedSite?.key ?? ""
         VStack(alignment: .leading, spacing: 28) {
             ForEach(shelves) { row in
-                if row.id == "watching" { historyRow(sectionKey: row.id, entries: recent) }
-                else { posterRow(sectionKey: row.id, title: row.title, items: row.items, siteKey: siteKey) }
+                if row.id == "watching" {
+                    historyRow(sectionKey: row.id, entries: recent, onMore: { app.path.append(.history) })
+                } else {
+                    posterRow(sectionKey: row.id, title: row.title, items: row.items, siteKey: siteKey, onMore: { openShelf(row) })
+                }
             }
         }
         .padding(.top, 36)
         .padding(.bottom, 64)
     }
 
-    @ViewBuilder
-    private func homeRow(_ section: HomeSectionKind, session: ActiveSession, siteKey: String) -> some View {
-        switch section {
-        case .hot:
-            let hot: [MediaItem] = {
-                if let home = session.home?.items, !home.isEmpty { return home }
-                return session.items
-            }()
-            if !hot.isEmpty {
-                posterRow(sectionKey: section.rawValue, title: section.title, items: hot, siteKey: siteKey)
-            }
-        case .latest:
-            if !session.items.isEmpty {
-                posterRow(sectionKey: section.rawValue, title: section.title, items: session.items, siteKey: siteKey)
-            }
-        case .watching:
-            let recent = app.uniqueRecentHistory
-            if !recent.isEmpty {
-                historyRow(sectionKey: section.rawValue, entries: recent)
+    private func openShelf(_ shelf: Shelf) {
+        expandedShelfSiteKey = app.session?.selectedSite?.key ?? ""
+        expandedShelf = shelf
+    }
+
+    private func closeExpandedShelf() {
+        guard let shelf = expandedShelf else { return }
+        expandedShelf = nil
+        let target: HomeFocus = shelves.contains(where: { $0.id == shelf.id })
+            ? .more(row: shelf.id)
+            : (recommendations.isEmpty ? .menu : .hero)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            homeFocus = nil
+            DispatchQueue.main.async {
+                homeFocus = target
             }
         }
     }
 
-    private func posterRow(sectionKey: String, title: String, items: [MediaItem], siteKey: String) -> some View {
+    private func posterRow(sectionKey: String, title: String, items: [MediaItem], siteKey: String, onMore: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: 30, weight: .bold))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .padding(.leading, 52)
+            HStack(alignment: .center, spacing: 18) {
+                Text(title)
+                    .font(.system(size: 30, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Spacer(minLength: 20)
+                Button(action: onMore) {
+                    HStack(spacing: 5) {
+                        Text("更多")
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 16, weight: .bold))
+                    }
+                }
+                .buttonStyle(TVMoreButtonStyle())
+                .focused($homeFocus, equals: .more(row: sectionKey))
+                .accessibilityLabel("查看全部 \(title)")
+            }
+            .padding(.horizontal, 52)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 18) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
@@ -650,12 +687,26 @@ struct TVHomeView: View {
         return nil
     }
 
-    private func historyRow(sectionKey: String, entries: [PlaybackHistoryEntry]) -> some View {
+    private func historyRow(sectionKey: String, entries: [PlaybackHistoryEntry], onMore: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("继续观看")
-                .font(.system(size: 30, weight: .bold))
-                .foregroundStyle(.white)
-                .padding(.leading, 52)
+            HStack(alignment: .center, spacing: 18) {
+                Text("继续观看")
+                    .font(.system(size: 30, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Spacer(minLength: 20)
+                Button(action: onMore) {
+                    HStack(spacing: 5) {
+                        Text("更多")
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 16, weight: .bold))
+                    }
+                }
+                .buttonStyle(TVMoreButtonStyle())
+                .focused($homeFocus, equals: .more(row: sectionKey))
+                .accessibilityLabel("查看全部 继续观看")
+            }
+            .padding(.horizontal, 52)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 18) {
                     ForEach(entries) { entry in

@@ -37,7 +37,7 @@ struct TVLift: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .stroke(Color.white.opacity(focused ? 1 : 0), lineWidth: width))
+                .stroke(Color.thAccent.opacity(focused ? 1 : 0), lineWidth: width))
             .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 24, y: 10)
             .scaleEffect(focused ? scale : 1)
             .animation(.easeOut(duration: 0.2), value: focused)
@@ -118,6 +118,19 @@ struct TVCircleButtonStyle: ButtonStyle {
 
 struct TVBareStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label }
+}
+
+/// White "更多" pill used at the end of home row titles. Focus uses the shared accent outline.
+struct TVMoreButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 19, weight: .bold))
+            .foregroundStyle(Color.black)
+            .padding(.horizontal, 20)
+            .frame(height: 44)
+            .background(Color.white, in: Capsule())
+            .modifier(TVLift(radius: 22, scale: 1.08, width: 4))
+    }
 }
 
 /// Capsule primary action: dark glass by default, solid white with dark contents while focused.
@@ -213,38 +226,61 @@ struct TVHeroArtwork: View {
     @State private var displayed: Image?
     @State private var displayedKey: String?
     var body: some View {
-        Color(hex: 0x111121)
-            .overlay {
-                if let displayed {
-                    displayed.resizable().scaledToFill()
-                        .id(displayedKey)
-                        .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
-                } else {
-                    PosterImage(rawURL: fallback).transition(.opacity)
-                }
-            }.clipped()
-            .overlay(LinearGradient(colors: [.clear, .black.opacity(0.22), Color(hex: 0x0B0B18)], startPoint: .top, endPoint: .bottom))
-            .overlay(LinearGradient(colors: [.black.opacity(0.52), .clear], startPoint: .leading, endPoint: .center))
-            .animation(.easeInOut(duration: 0.68), value: displayedKey)
-            .task(id: "\(url ?? "")|\(fallback ?? "")|\(origin ?? "")") {
-                for raw in [url, fallback] {
-                    guard let resolved = ImageURL.resolve(raw, origin: origin),
-                          let (data, _) = try? await URLSession.shared.data(from: resolved),
-                          let image = UIImage(data: data), !Task.isCancelled else { continue }
-                    let key = raw ?? resolved.absoluteString
-                    withAnimation(.easeInOut(duration: 0.68)) {
-                        displayed = Image(uiImage: image)
-                        displayedKey = key
-                    }
-                    return
-                }
-                if !Task.isCancelled {
-                    withAnimation(.easeOut(duration: 0.25)) {
-                        displayed = nil
-                        displayedKey = nil
+        ZStack {
+            Color(hex: 0x111121)
+            if let displayed {
+                TVHeroImagePair(image: displayed)
+                    .id(displayedKey)
+                    .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
+            } else {
+                AsyncImage(url: ImageURL.resolve(fallback, origin: origin), transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
+                    if let image = phase.image {
+                        TVHeroImagePair(image: image)
                     }
                 }
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .overlay(LinearGradient(colors: [.clear, .black.opacity(0.20), Color(hex: 0x0B0B18).opacity(0.92)], startPoint: .top, endPoint: .bottom))
+        .overlay(LinearGradient(colors: [.black.opacity(0.58), .clear], startPoint: .leading, endPoint: .center))
+        .animation(.easeInOut(duration: 0.68), value: displayedKey)
+        .task(id: "\(url ?? "")|\(fallback ?? "")|\(origin ?? "")") {
+            for raw in [url, fallback] {
+                guard let resolved = ImageURL.resolve(raw, origin: origin),
+                      let (data, _) = try? await URLSession.shared.data(from: resolved),
+                      let image = UIImage(data: data), !Task.isCancelled else { continue }
+                let key = raw ?? resolved.absoluteString
+                withAnimation(.easeInOut(duration: 0.68)) {
+                    displayed = Image(uiImage: image)
+                    displayedKey = key
+                }
+                return
+            }
+            if !Task.isCancelled {
+                withAnimation(.easeOut(duration: 0.25)) {
+                    displayed = nil
+                    displayedKey = nil
+                }
+            }
+        }
+    }
+}
+
+/// Shows the complete image without cropping, with a blurred fill of the same artwork behind it so the
+/// hero region stays edge-to-edge.
+private struct TVHeroImagePair: View {
+    let image: Image
+    var body: some View {
+        ZStack {
+            image.resizable().scaledToFill()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .blur(radius: 30)
+                .scaleEffect(1.06)
+                .opacity(0.70)
+            image.resizable().scaledToFit()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
 

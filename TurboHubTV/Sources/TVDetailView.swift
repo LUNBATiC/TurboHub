@@ -100,6 +100,7 @@ struct TVDetailView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .id("detail-top")
                     }
+                    .ignoresSafeArea(.container, edges: .top)
                 .onChange(of: isLoading) { _, loading in
                     guard !loading, !didFocusInitial else { return }
                     if detail != nil, error == nil {
@@ -151,11 +152,11 @@ struct TVDetailView: View {
                     }
                 }
                 .padding(.horizontal, 52)
-                .padding(.top, 36)
+                .padding(.top, 56)
                 Spacer()
             }
         }
-        .ignoresSafeArea(.container, edges: .horizontal)
+        .ignoresSafeArea()
         .focusEffectDisabled()
         .disabled(playbackTarget != nil)
         .preferredColorScheme(.dark)
@@ -940,7 +941,7 @@ private struct TVPlayerChoiceLabel: View {
                 .frame(width: 96, height: 96)
                 .clipShape(Circle())
                 .overlay(
-                    Circle().strokeBorder(Color.white.opacity(focused ? 1 : 0), lineWidth: 4)
+                    Circle().strokeBorder(Color.thAccent.opacity(focused ? 1 : 0), lineWidth: 4)
                 )
                 .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 18, y: 8)
                 .scaleEffect(focused ? 1.10 : 1)
