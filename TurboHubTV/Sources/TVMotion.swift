@@ -1,9 +1,94 @@
 import SwiftUI
 import UIKit
 
+// MARK: - Unified TV glass design
+
+/// Single source of truth for the Apple TV "3D HD transparent glass" look. Every focusable control,
+/// card, panel and module in the app uses this one surface so radius, tint, highlights and shadows stay
+/// consistent across pages.
+enum TVGlassStyle {
+    static let radius: CGFloat = 24
+}
+
+/// Native Liquid Glass (`glassEffect`) with layered depth: a translucent dark tint for text contrast,
+/// a top-lit specular sheen for thickness, a soft bottom inner shade, and a floating drop shadow.
+/// Focus makes the glass brighter and more transparent with a stronger highlight and deeper shadow —
+/// no colored outline is ever drawn.
+struct TVGlassSurface<S: Shape>: View {
+    let shape: S
+    var forcedFocused: Bool? = nil
+    var prominent: Bool = false
+    @Environment(\.isFocused) private var environmentFocused
+
+    private var focused: Bool { forcedFocused ?? environmentFocused }
+
+    var body: some View {
+        ZStack {
+            shape
+                .fill(.clear)
+                .glassEffect(.regular, in: shape)
+
+            shape
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(hex: 0x2A2338).opacity(focused ? 0.16 : 0.28),
+                            Color(hex: 0x0A0712).opacity(focused ? 0.14 : 0.26)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+
+            if prominent {
+                shape
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color.thAccent.opacity(focused ? 0.30 : 0.20),
+                                Color.thAccent.opacity(0.06)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+            }
+
+            // Top specular highlight — brighter while focused so the glass lifts off the page.
+            shape
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(focused ? 0.34 : 0.16),
+                            Color.white.opacity(focused ? 0.08 : 0.03),
+                            .clear
+                        ],
+                        startPoint: .top,
+                        endPoint: .center
+                    )
+                )
+
+            // Inner bottom shade gives the pane visible thickness.
+            shape
+                .fill(
+                    LinearGradient(
+                        colors: [.clear, Color.black.opacity(focused ? 0.26 : 0.18)],
+                        startPoint: .center,
+                        endPoint: .bottom
+                    )
+                )
+        }
+        .compositingGroup()
+        .shadow(color: .black.opacity(focused ? 0.58 : 0.32), radius: focused ? 28 : 15, x: 0, y: focused ? 15 : 8)
+        .shadow(color: .white.opacity(focused ? 0.10 : 0.03), radius: focused ? 12 : 6, x: 0, y: -2)
+    }
+}
+
+// MARK: - Backgrounds
+
 struct TVAmbientBackground: View {
     var style: AmbientBackground.Style = .home
-    var body: some View { Color(hex: 0x0B0B18).ignoresSafeArea() }
+    var body: some View { AmbientBackground(style: style) }
 }
 
 struct PosterAmbientBackground: View {
@@ -20,15 +105,32 @@ struct PosterAmbientBackground: View {
 }
 
 extension View {
+    /// Applies the shared glass surface to any shape (cards, pills, circles, panels).
+    func tvGlass<S: Shape>(_ shape: S, prominent: Bool = false, focused: Bool? = nil) -> some View {
+        background(TVGlassSurface(shape: shape, forcedFocused: focused, prominent: prominent))
+    }
+
+    /// Shared glass card used by modules, panels and every focusable card in the TV app.
     func tvGlassCard(radius: CGFloat = 24, tint: Color = Color(hex: 0x181824), tintOpacity: Double = 0.72) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return background(tint.opacity(tintOpacity), in: shape)
-            .background(.ultraThinMaterial, in: shape)
-            .overlay(shape.strokeBorder(.white.opacity(0.12), lineWidth: 1))
+        modifier(TVGlassCardBackground())
     }
 }
 
-// Draw the outline before the transform, so the image and its edge grow together.
+private struct TVGlassCardBackground: ViewModifier {
+    @Environment(\.isFocused) private var focused
+    func body(content: Content) -> some View {
+        content.background(
+            TVGlassSurface(
+                shape: RoundedRectangle(cornerRadius: TVGlassStyle.radius, style: .continuous),
+                forcedFocused: focused
+            )
+        )
+    }
+}
+
+// MARK: - Focus lift
+
+/// Focus is communicated by glass brightness, highlight, deeper shadow and scale only — never a stroke.
 struct TVLift: ViewModifier {
     @Environment(\.isFocused) private var focused
     let radius: CGFloat
@@ -36,9 +138,18 @@ struct TVLift: ViewModifier {
     var width: CGFloat = 5
     func body(content: Content) -> some View {
         content
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .stroke(Color.thFocus.opacity(focused ? 1 : 0), lineWidth: width))
-            .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 24, y: 10)
+            .overlay {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(focused ? 0.22 : 0), .clear],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .allowsHitTesting(false)
+            }
+            .shadow(color: .black.opacity(focused ? 0.55 : 0.28), radius: focused ? 26 : 16, x: 0, y: focused ? 14 : 8)
             .scaleEffect(focused ? scale : 1)
             .animation(.easeOut(duration: 0.2), value: focused)
     }
@@ -55,10 +166,31 @@ struct TVCardButtonStyle: ButtonStyle {
 struct TVGlassButtonStyle: ButtonStyle {
     var prominent = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
-            .padding(.horizontal, 22).frame(height: 54)
-            .background(prominent ? Color.thAccent.opacity(0.34) : Color.white.opacity(0.1), in: Capsule())
-            .modifier(TVLift(radius: 27, scale: 1.10))
+        TVGlassButtonBody(label: configuration.label, prominent: prominent)
+    }
+
+    private struct TVGlassButtonBody: View {
+        let label: ButtonStyleConfiguration.Label
+        let prominent: Bool
+        @Environment(\.isFocused) private var focused
+
+        var body: some View {
+            label
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.45), radius: 4, x: 0, y: 1)
+                .padding(.horizontal, 22)
+                .frame(height: 54)
+                .background(
+                    TVGlassSurface(
+                        shape: Capsule(style: .continuous),
+                        forcedFocused: focused,
+                        prominent: prominent
+                    )
+                )
+                .scaleEffect(focused ? 1.10 : 1)
+                .animation(.easeOut(duration: 0.2), value: focused)
+        }
     }
 }
 
@@ -67,22 +199,27 @@ struct TVPillStyle: ButtonStyle {
     var tab = false
     var scale: CGFloat = 1.08
     func makeBody(configuration: Configuration) -> some View {
-        Pill(label: configuration.label, selected: selected, tab: tab, scale: scale)
+        Pill(label: configuration.label, selected: selected, scale: scale)
     }
     private struct Pill: View {
         let label: ButtonStyleConfiguration.Label
         let selected: Bool
-        let tab: Bool
         let scale: CGFloat
         @Environment(\.isFocused) private var focused
         var body: some View {
-            let active = selected || focused
-            label.foregroundStyle(active ? Color.black : Color.white)
+            label
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.42), radius: 4, x: 0, y: 1)
                 .font(.system(size: 20, weight: .semibold))
                 .padding(.horizontal, 22)
                 .frame(height: 48)
-                .background(active ? Color.white : (tab ? Color.clear : Color.black.opacity(0.52)), in: Capsule())
-                .shadow(color: .black.opacity(focused ? 0.42 : 0), radius: 20, y: 8)
+                .background(
+                    TVGlassSurface(
+                        shape: Capsule(style: .continuous),
+                        forcedFocused: focused,
+                        prominent: selected
+                    )
+                )
                 .scaleEffect(focused ? scale : 1)
                 .animation(.easeOut(duration: 0.2), value: focused)
         }
@@ -111,8 +248,27 @@ struct TVGlassCircleLabel: View {
 struct TVCircleButtonStyle: ButtonStyle {
     var scale: CGFloat = 1.12
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.foregroundStyle(.white).background(.black.opacity(0.55), in: Circle())
-            .modifier(TVLift(radius: 100, scale: scale))
+        TVCircleButtonBody(label: configuration.label, scale: scale)
+    }
+
+    private struct TVCircleButtonBody: View {
+        let label: ButtonStyleConfiguration.Label
+        let scale: CGFloat
+        @Environment(\.isFocused) private var focused
+
+        var body: some View {
+            label
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.45), radius: 4, x: 0, y: 1)
+                .background(
+                    TVGlassSurface(
+                        shape: Circle(),
+                        forcedFocused: focused
+                    )
+                )
+                .scaleEffect(focused ? scale : 1)
+                .animation(.easeOut(duration: 0.2), value: focused)
+        }
     }
 }
 
@@ -120,20 +276,36 @@ struct TVBareStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
 
-/// White "更多" pill used at the end of home row titles. Focus uses the shared accent outline.
+/// Glass "更多" pill used at the end of home row titles.
 struct TVMoreButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 19, weight: .bold))
-            .foregroundStyle(Color.black)
-            .padding(.horizontal, 20)
-            .frame(height: 44)
-            .background(Color.white, in: Capsule())
-            .modifier(TVLift(radius: 22, scale: 1.08, width: 4))
+        TVMoreButtonBody(label: configuration.label)
+    }
+
+    private struct TVMoreButtonBody: View {
+        let label: ButtonStyleConfiguration.Label
+        @Environment(\.isFocused) private var focused
+
+        var body: some View {
+            label
+                .font(.system(size: 19, weight: .bold))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.42), radius: 4, x: 0, y: 1)
+                .padding(.horizontal, 20)
+                .frame(height: 44)
+                .background(
+                    TVGlassSurface(
+                        shape: Capsule(style: .continuous),
+                        forcedFocused: focused
+                    )
+                )
+                .scaleEffect(focused ? 1.08 : 1)
+                .animation(.easeOut(duration: 0.2), value: focused)
+        }
     }
 }
 
-/// Capsule primary action: dark glass by default, solid white with dark contents while focused.
+/// Capsule primary action rendered as raised glass; focus brightens the glass instead of filling it white.
 struct TVPrimaryActionLabel: View {
     let title: String
     var systemImage: String = "play.fill"
@@ -147,12 +319,17 @@ struct TVPrimaryActionLabel: View {
                 .font(.system(size: 21, weight: .bold))
                 .lineLimit(1)
         }
-        .foregroundStyle(focused ? Color.black : Color.white)
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.45), radius: 4, x: 0, y: 1)
         .padding(.horizontal, 28)
         .frame(width: 300, height: 64)
-        .background(focused ? Color.white : Color.black.opacity(0.55), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(focused ? 0 : 0.22), lineWidth: 1))
-        .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 24, y: 10)
+        .background(
+            TVGlassSurface(
+                shape: Capsule(style: .continuous),
+                forcedFocused: focused,
+                prominent: true
+            )
+        )
         .scaleEffect(focused ? 1.06 : 1)
         .animation(.easeOut(duration: 0.2), value: focused)
     }
@@ -161,18 +338,19 @@ struct TVPrimaryActionLabel: View {
 struct TVLoadingPill: View {
     var body: some View {
         HStack(spacing: 10) {
-            ProgressView().tint(.black)
+            ProgressView().tint(.white)
             Text("正在加载")
                 .font(.system(size: 21, weight: .bold))
         }
-        .foregroundStyle(.black)
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.42), radius: 4, x: 0, y: 1)
         .padding(.horizontal, 28)
         .frame(width: 300, height: 64)
-        .background(Color.white, in: Capsule())
+        .background(TVGlassSurface(shape: Capsule(style: .continuous)))
     }
 }
 
-/// Round 64pt operation icon. Focus turns the circle solid white and the glyph dark so nothing is hidden.
+/// Round 64pt operation icon rendered in glass. Focus lifts and brightens the pane; no outline is drawn.
 struct TVDetailIconLabel: View {
     let systemName: String
     var selected: Bool = false
@@ -181,11 +359,16 @@ struct TVDetailIconLabel: View {
     var body: some View {
         Image(systemName: systemName)
             .font(.system(size: 25, weight: .semibold))
-            .foregroundStyle(focused ? Color.black : Color.white)
+            .foregroundStyle(selected ? Color.thAccentBright : Color.white)
+            .shadow(color: .black.opacity(0.45), radius: 4, x: 0, y: 1)
             .frame(width: 64, height: 64)
-            .background(focused ? Color.white : Color.black.opacity(0.52), in: Circle())
-            .overlay(Circle().strokeBorder(Color.white.opacity(focused || selected ? 0 : 0.24), lineWidth: 1))
-            .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 22, y: 9)
+            .background(
+                TVGlassSurface(
+                    shape: Circle(),
+                    forcedFocused: focused,
+                    prominent: selected
+                )
+            )
             .scaleEffect(focused ? 1.08 : 1)
             .animation(.easeOut(duration: 0.2), value: focused)
     }
@@ -208,14 +391,26 @@ struct TVPosterCard: View {
             Color(hex: 0x191925).aspectRatio(2.0 / 3.0, contentMode: .fit)
                 .overlay(PosterImage(rawURL: hub.posterURL(for: item, siteKey: siteKey)))
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .modifier(TVLift(radius: 16, scale: large ? 1.12 : 1.08))
             VStack(spacing: 4) {
-                Text(hub.displayTitle(for: item, siteKey: siteKey)).font(.system(size: 20, weight: .semibold))
-                Text(caption).font(.system(size: 16)).foregroundStyle(.white.opacity(0.68))
+                Text(hub.displayTitle(for: item, siteKey: siteKey))
+                    .font(.system(size: 20, weight: .semibold))
+                    .shadow(color: .black.opacity(0.45), radius: 3, x: 0, y: 1)
+                Text(caption)
+                    .font(.system(size: 16))
+                    .foregroundStyle(.white.opacity(0.72))
+                    .shadow(color: .black.opacity(0.4), radius: 3, x: 0, y: 1)
             }.foregroundStyle(.white).lineLimit(1).frame(height: 54, alignment: .top)
-                .padding(.top, 12).offset(y: focused ? (large ? captionLift : 10) : 0)
-                .animation(.easeOut(duration: 0.2), value: focused)
+                .padding(.top, 12)
         }
+        .padding(8)
+        .background(
+            TVGlassSurface(
+                shape: RoundedRectangle(cornerRadius: TVGlassStyle.radius, style: .continuous),
+                forcedFocused: focused
+            )
+        )
+        .scaleEffect(focused ? (large ? 1.06 : 1.04) : 1)
+        .animation(.easeOut(duration: 0.2), value: focused)
     }
 }
 
@@ -296,13 +491,11 @@ struct TVHeroTitle: View {
     }
 }
 
-
 struct TVResourceStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.modifier(TVLift(radius: 18, scale: 1.05, width: 4))
+        configuration.label.modifier(TVLift(radius: TVGlassStyle.radius, scale: 1.05, width: 4))
     }
 }
-
 
 struct TVDetailSectionFocus: ViewModifier {
     @Environment(\.isFocused) private var focused
@@ -310,7 +503,13 @@ struct TVDetailSectionFocus: ViewModifier {
         content
             .padding(.vertical, 12)
             .padding(.horizontal, 16)
-            .background(RoundedRectangle(cornerRadius: 24).fill(focused ? Color.white.opacity(0.07) : Color.clear))
+            .background(
+                TVGlassSurface(
+                    shape: RoundedRectangle(cornerRadius: TVGlassStyle.radius, style: .continuous),
+                    forcedFocused: focused
+                )
+                    .opacity(focused ? 1 : 0)
+            )
             .scaleEffect(focused ? 1.025 : 1)
             .animation(.easeOut(duration: 0.2), value: focused)
     }

@@ -400,7 +400,9 @@ struct TVCloudAccountsView: View {
                         .buttonStyle(TVGlassButtonStyle()).focusEffectDisabled()
                     }
                     .padding(14)
-                    .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(
+                        TVGlassSurface(shape: RoundedRectangle(cornerRadius: TVGlassStyle.radius, style: .continuous))
+                    )
                 }
             }
         }

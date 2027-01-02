@@ -180,10 +180,6 @@ struct TVCloudQRLoginOverlay: View {
                     TVQRCodeView(image: qrImage, side: 430)
                     if succeeded {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                .fill(.ultraThinMaterial)
-                            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                .fill(Color.white.opacity(0.16))
                             VStack(spacing: 14) {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.system(size: 84, weight: .semibold))
@@ -194,7 +190,11 @@ struct TVCloudQRLoginOverlay: View {
                             }
                         }
                         .frame(width: 430, height: 430)
-                        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.35), lineWidth: 1))
+                        .background(
+                            TVGlassSurface(
+                                shape: RoundedRectangle(cornerRadius: TVGlassStyle.radius, style: .continuous)
+                            )
+                        )
                     }
                 }
 

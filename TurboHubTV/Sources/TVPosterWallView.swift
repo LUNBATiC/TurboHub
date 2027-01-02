@@ -200,7 +200,7 @@ struct TVPosterWallView: View {
                 .font(.system(size: 21))
                 .padding(.horizontal, 18)
                 .frame(height: 52)
-                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .tvGlassCard()
                 .frame(maxWidth: 420)
             Menu {
                 ForEach(categories, id: \.self) { category in Button(category) { selectedCategory = category } }
@@ -246,7 +246,7 @@ struct TVPosterWallView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 9)
                         .frame(height: 27)
-                        .background(.black.opacity(0.68), in: Capsule())
+                        .background(TVGlassSurface(shape: Capsule(style: .continuous)))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                         .padding(10)
                 }
@@ -356,26 +356,26 @@ struct TVPosterEditorView: View {
                             .font(.system(size: 20))
                             .padding(.horizontal, 14)
                             .frame(height: 48)
-                            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .tvGlassCard()
                         TextField("自定义背景图 URL（可选）", text: $backdropURL)
                             .textFieldStyle(.plain)
                             .font(.system(size: 20))
                             .padding(.horizontal, 14)
                             .frame(height: 48)
-                            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .tvGlassCard()
                         TextField("显示片名（留空使用站点 / TMDB）", text: $title)
                             .textFieldStyle(.plain)
                             .font(.system(size: 20))
                             .padding(.horizontal, 14)
                             .frame(height: 48)
-                            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .tvGlassCard()
                         TextField("自定义简介（留空使用站点 / TMDB）", text: $overview, axis: .vertical)
                             .lineLimit(3...6)
                             .textFieldStyle(.plain)
                             .font(.system(size: 20))
                             .padding(.horizontal, 14)
                             .frame(height: 48)
-                            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .tvGlassCard()
                         if !candidates.posters.isEmpty {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text("TMDB 海报候选（点选即可设为自定义海报）")
@@ -390,9 +390,11 @@ struct TVPosterEditorView: View {
                                             } label: {
                                                 PosterImage(rawURL: url)
                                                     .frame(width: 108, height: 154)
-                                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                                    .padding(6)
+                                                    .tvGlassCard()
                                             }
-                                            .buttonStyle(TVCardButtonStyle(radius: 12, scale: 1.04)).focusEffectDisabled()
+                                            .buttonStyle(TVCardButtonStyle(radius: TVGlassStyle.radius, scale: 1.04)).focusEffectDisabled()
                                         }
                                     }
                                     .padding(.vertical, 6)
@@ -413,9 +415,11 @@ struct TVPosterEditorView: View {
                                             } label: {
                                                 PosterImage(rawURL: url)
                                                     .frame(width: 220, height: 124)
-                                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                                    .padding(6)
+                                                    .tvGlassCard()
                                             }
-                                            .buttonStyle(TVCardButtonStyle(radius: 12, scale: 1.04)).focusEffectDisabled()
+                                            .buttonStyle(TVCardButtonStyle(radius: TVGlassStyle.radius, scale: 1.04)).focusEffectDisabled()
                                         }
                                     }
                                     .padding(.vertical, 6)
@@ -564,7 +568,7 @@ struct TVTMDBSearchSheet: View {
                         .font(.system(size: 24))
                         .padding(.horizontal, 18)
                         .frame(height: 58)
-                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .tvGlassCard()
                         .onSubmit { Task { await search() } }
                     Button("搜索") { Task { await search() } }
                         .buttonStyle(TVGlassButtonStyle(prominent: true)).focusEffectDisabled()

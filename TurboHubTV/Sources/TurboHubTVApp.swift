@@ -146,10 +146,6 @@ struct TVBannerOverlay: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
         .tvGlassCard(radius: 20, tint: color, tintOpacity: 0.25)
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(color.opacity(0.45), lineWidth: 1)
-        )
         .shadow(color: .black.opacity(0.26), radius: 20, x: 0, y: 10)
     }
 

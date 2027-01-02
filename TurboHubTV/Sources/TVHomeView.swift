@@ -658,27 +658,7 @@ struct TVSitePickerSheet: View {
         .padding(.vertical, 28)
         .frame(maxWidth: 580, alignment: .topLeading)
         .frame(maxHeight: .infinity, alignment: .topLeading)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .background(
-            LinearGradient(
-                colors: [
-                    Color.white.opacity(0.12),
-                    Color.white.opacity(0.035),
-                    Color(hex: 0x3F2852).opacity(0.16)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            ),
-            in: RoundedRectangle(cornerRadius: 30, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 30, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(colors: [Color.white.opacity(0.42), Color.white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 1.1
-                )
-        )
-        .shadow(color: .black.opacity(0.34), radius: 30, x: 10, y: 16)
+        .tvGlassCard()
         .onAppear {
             let target = session.selectedSite?.key ?? session.sites.first?.key
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -788,7 +768,7 @@ struct TVSearchView: View {
                 .font(.system(size: 23))
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .tvGlassCard()
                 .onSubmit { submit() }
             if !query.isEmpty {
                 Button("清空") {
@@ -911,14 +891,11 @@ struct TVSearchView: View {
                             .padding(.horizontal, 18)
                             .frame(height: 72)
                             .frame(maxWidth: 380, alignment: .leading)
-                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                             .background(
-                                (pendingRecentSite?.id == recent.id ? Color.thAccent.opacity(0.16) : Color.white.opacity(0.04)),
-                                in: RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                    .strokeBorder(pendingRecentSite?.id == recent.id ? Color.thAccent.opacity(0.8) : Color.white.opacity(0.12), lineWidth: 0.9)
+                                TVGlassSurface(
+                                    shape: RoundedRectangle(cornerRadius: TVGlassStyle.radius, style: .continuous),
+                                    prominent: pendingRecentSite?.id == recent.id
+                                )
                             )
                         }
                         .buttonStyle(TVCardButtonStyle(radius: 20, scale: 1.04)).focusEffectDisabled()
@@ -1229,7 +1206,6 @@ struct TVSearchView: View {
                 PosterImage(rawURL: app.tvMetadata.posterURL(for: primary.item, siteKey: primary.siteKey))
                     .frame(width: 176, height: 250)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
                     .environment(\.posterOrigin, primary.posterOrigin ?? posterOrigin)
             }
             VStack(alignment: .leading, spacing: 10) {
@@ -1274,9 +1250,7 @@ struct TVSearchView: View {
                                     .padding(.horizontal, 18)
                                     .frame(height: 72)
                                     .frame(width: 360, alignment: .leading)
-                                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                                    .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+                                    .tvGlassCard()
                                 }
                                 .buttonStyle(TVCardButtonStyle(radius: 18, scale: 1.03)).focusEffectDisabled()
 
@@ -1287,9 +1261,7 @@ struct TVSearchView: View {
                                         .font(.system(size: 22, weight: .bold))
                                         .foregroundStyle(Color.white)
                                         .frame(width: 72, height: 72)
-                                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                                        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+                                        .tvGlassCard()
                                 }
                                 .buttonStyle(TVCardButtonStyle(radius: 18, scale: 1.03)).focusEffectDisabled()
                                 .accessibilityLabel("把 \(hit.siteName) 的来源加入片单")
@@ -1379,24 +1351,7 @@ struct TVHomeActionPanel: View {
         }
         .padding(24)
         .frame(width: 500)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .background(
-            LinearGradient(
-                colors: [
-                    Color.white.opacity(0.12),
-                    Color.white.opacity(0.035),
-                    Color(hex: 0x3A2650).opacity(0.16)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            ),
-            in: RoundedRectangle(cornerRadius: 28, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.42), Color.white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.1)
-        )
-        .shadow(color: .black.opacity(0.34), radius: 30, x: 0, y: 16)
+        .tvGlassCard()
         .onAppear {
             DispatchQueue.main.async {
                 focused = .site

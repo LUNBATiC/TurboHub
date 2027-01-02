@@ -78,8 +78,7 @@ struct TVHomeLayoutSettingsView: View {
                 .frame(width: 36)
 
             ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.white.opacity(0.07))
+                TVGlassSurface(shape: RoundedRectangle(cornerRadius: TVGlassStyle.radius, style: .continuous))
                 Image(systemName: preference.section.iconName)
                     .font(.system(size: 26, weight: .semibold))
                     .foregroundStyle(preference.visible ? Color.thAccent : Color.thTertiary)
@@ -131,14 +130,11 @@ struct TVHomeLayoutSettingsView: View {
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(enabled ? Color.white : Color.white.opacity(0.25))
                 .frame(width: 62, height: 56)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8)
+                .background(
+                    TVGlassSurface(shape: RoundedRectangle(cornerRadius: TVGlassStyle.radius, style: .continuous))
                 )
         }
-        .buttonStyle(TVCardButtonStyle(radius: 16, scale: 1.05)).focusEffectDisabled()
+        .buttonStyle(TVCardButtonStyle(radius: TVGlassStyle.radius, scale: 1.05)).focusEffectDisabled()
         .disabled(!enabled)
     }
 }

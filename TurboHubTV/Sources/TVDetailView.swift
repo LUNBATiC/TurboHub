@@ -71,7 +71,7 @@ struct TVDetailView: View {
                 ScrollViewReader { proxy in
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 0) {
-                            hero(detail: detail, width: geometry.size.width, height: geometry.size.height * 0.75)
+                            hero(detail: detail, width: geometry.size.width, height: geometry.size.height * 0.90)
                             if isLoading {
                                 TVSpinnerRow(text: "正在读取详情…")
                                     .frame(maxWidth: .infinity, minHeight: 220)
@@ -89,6 +89,8 @@ struct TVDetailView: View {
                             } else if let detail {
                                 VStack(alignment: .leading, spacing: 26) {
                                     linesSection(detail: detail)
+                                        .padding(24)
+                                        .tvGlassCard()
                                     episodesSection(detail: detail)
                                     creditsSection()
                                 }
@@ -394,8 +396,9 @@ struct TVDetailView: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 38)
-        .background(Color.white.opacity(0.08), in: Capsule(style: .continuous))
-        .overlay(Capsule(style: .continuous).strokeBorder(color.opacity(0.55), lineWidth: 0.9))
+        .background(
+            TVGlassSurface(shape: Capsule(style: .continuous))
+        )
     }
 
     private func playerChooser(_ target: TVEpisodePlaybackTarget) -> some View {
@@ -495,24 +498,23 @@ private struct TVPlayerChoiceLabel: View {
         VStack(spacing: 10) {
             Image(systemName: systemName)
                 .font(.system(size: 38, weight: .semibold))
-                .foregroundStyle(focused ? Color.black : (installed ? Color.thAccent : Color.thSecondary))
+                .foregroundStyle(installed ? Color.thAccentBright : Color.thSecondary)
             Text(name)
                 .font(.system(size: 24, weight: .bold))
-                .foregroundStyle(focused ? Color.black : Color.thText)
+                .foregroundStyle(Color.thText)
             Text(installed ? "已安装" : "未检测到")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(focused ? Color.black.opacity(0.65) : (installed ? Color.thGreen : Color.thTertiary))
+                .foregroundStyle(installed ? Color.thGreen : Color.thTertiary)
         }
+        .shadow(color: .black.opacity(0.45), radius: 4, x: 0, y: 1)
         .frame(width: 256, height: 144)
         .background(
-            focused ? Color.white : Color(hex: 0x241C33).opacity(0.86),
-            in: Capsule()
+            TVGlassSurface(
+                shape: Capsule(style: .continuous),
+                forcedFocused: focused,
+                prominent: installed
+            )
         )
-        .overlay(
-            Capsule()
-                .strokeBorder(Color.white.opacity(focused ? 0 : 0.12), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 24, y: 10)
         .scaleEffect(focused ? 1.05 : 1)
         .animation(.easeOut(duration: 0.2), value: focused)
     }
@@ -563,9 +565,10 @@ private struct TVPlayerChoiceLabel: View {
         }
     }
 
+    @ViewBuilder
     private func episodesSection(detail: MediaDetail) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if let line = currentLine {
+        if let line = currentLine {
+            VStack(alignment: .leading, spacing: 14) {
                 let episodes = orderedVideoEpisodes(for: line)
                 let hiddenSubtitles = subtitleEpisodes(for: line)
                 let matched = matchedSubtitles(for: line)
@@ -650,6 +653,8 @@ private struct TVPlayerChoiceLabel: View {
                         .foregroundStyle(Color.thTertiary)
                 }
             }
+            .padding(24)
+            .tvGlassCard()
         }
     }
 
@@ -747,11 +752,7 @@ private struct TVPlayerChoiceLabel: View {
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(hex: 0x1C1A2A).opacity(0.86), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-                )
+                .tvGlassCard()
             } else {
                 HStack(spacing: 16) {
                     Text(order.displayLabel)
@@ -802,11 +803,7 @@ private struct TVPlayerChoiceLabel: View {
                 .padding(.horizontal, 18)
                 .padding(.vertical, 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(hex: 0x1C1A2A).opacity(0.78), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-                )
+                .tvGlassCard()
             }
         }
         .buttonStyle(TVResourceStyle())
@@ -911,7 +908,7 @@ private struct TVPlayerChoiceLabel: View {
             }
             .focusSection()
             .scrollClipDisabled()
-        })
+        }.padding(24).tvGlassCard())
     }
 
     private func creditCard(name: String, role: String?, profileURL: String?) -> some View {
@@ -939,28 +936,31 @@ private struct TVPlayerChoiceLabel: View {
                 }
                 .frame(width: 96, height: 96)
                 .clipShape(Circle())
-                .overlay(
-                    Circle().strokeBorder(Color.thFocus.opacity(focused ? 1 : 0), lineWidth: 4)
-                )
-                .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 18, y: 8)
-                .scaleEffect(focused ? 1.10 : 1)
-                .animation(.easeOut(duration: 0.2), value: focused)
 
                 Text(name)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Color.white)
+                    .shadow(color: .black.opacity(0.4), radius: 3, x: 0, y: 1)
                     .lineLimit(1)
-                    .frame(width: 140)
+                    .frame(width: 134)
                 if let role, !role.isEmpty {
                     Text(role)
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.56))
+                        .foregroundStyle(Color.white.opacity(0.62))
                         .lineLimit(1)
-                        .frame(width: 140)
+                        .frame(width: 134)
                 }
             }
-            .frame(width: 150)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 10)
+            .background(
+                TVGlassSurface(
+                    shape: RoundedRectangle(cornerRadius: TVGlassStyle.radius, style: .continuous),
+                    forcedFocused: focused
+                )
+            )
+            .scaleEffect(focused ? 1.06 : 1)
+            .animation(.easeOut(duration: 0.2), value: focused)
         }
     }
 

@@ -146,17 +146,8 @@ struct TVCollectionsView: View {
                 .padding(.vertical, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .background(
-                LinearGradient(colors: [Color.white.opacity(0.10), Color.white.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: RoundedRectangle(cornerRadius: 26, style: .continuous)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.36), Color.white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.22), radius: 18, x: 0, y: 10)
+            .clipShape(RoundedRectangle(cornerRadius: TVGlassStyle.radius, style: .continuous))
+            .tvGlassCard()
         }
         .buttonStyle(TVCardButtonStyle(radius: 26, scale: 1.03)).focusEffectDisabled()
     }
@@ -333,15 +324,7 @@ struct TVCollectionDetailView: View {
         }
         .frame(height: 360)
         .frame(maxWidth: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(colors: [Color.white.opacity(0.36), Color.white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 1
-                )
-        )
-        .shadow(color: .black.opacity(0.24), radius: 20, x: 0, y: 10)
+        .clipShape(RoundedRectangle(cornerRadius: TVGlassStyle.radius, style: .continuous))
     }
 
     private var emptyItemsCard: some View {
@@ -430,7 +413,7 @@ struct TVCollectionEditorView: View {
                                 .font(.system(size: 34))
                                 .multilineTextAlignment(.center)
                                 .frame(width: 96, height: 64)
-                                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .tvGlassCard()
                                 .onChange(of: icon) { _, value in
                                     if value.count > 8 { icon = String(value.prefix(8)) }
                                 }
@@ -439,7 +422,7 @@ struct TVCollectionEditorView: View {
                                 .font(.system(size: 24))
                                 .padding(.horizontal, 18)
                                 .frame(height: 64)
-                                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .tvGlassCard()
                         }
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 12) {
@@ -450,13 +433,14 @@ struct TVCollectionEditorView: View {
                                         Text(emoji)
                                             .font(.system(size: 30))
                                             .frame(width: 68, height: 60)
-                                            .background(icon == emoji ? Color.thAccent.opacity(0.2) : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                                    .strokeBorder(icon == emoji ? Color.thAccent.opacity(0.85) : Color.white.opacity(0.08), lineWidth: 0.8)
+                                            .background(
+                                                TVGlassSurface(
+                                                    shape: RoundedRectangle(cornerRadius: TVGlassStyle.radius, style: .continuous),
+                                                    prominent: icon == emoji
+                                                )
                                             )
                                     }
-                                    .buttonStyle(TVCardButtonStyle(radius: 16, scale: 1.05)).focusEffectDisabled()
+                                    .buttonStyle(TVCardButtonStyle(radius: TVGlassStyle.radius, scale: 1.05)).focusEffectDisabled()
                                 }
                             }
                             .padding(.vertical, 4)
@@ -467,7 +451,7 @@ struct TVCollectionEditorView: View {
                             .lineLimit(2...4)
                             .padding(.horizontal, 18)
                             .padding(.vertical, 14)
-                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .tvGlassCard()
                     }
                     .padding(24)
                     .tvGlassCard(radius: 26)
@@ -596,8 +580,7 @@ struct TVCollectionPickerView: View {
         } label: {
             HStack(spacing: 16) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.white.opacity(0.07))
+                    TVGlassSurface(shape: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     Text(collection.icon)
                         .font(.system(size: 32))
                 }
@@ -619,13 +602,13 @@ struct TVCollectionPickerView: View {
             }
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .tvGlassCard(radius: 22, tint: Color(hex: 0x1A1824), tintOpacity: 0.66)
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(contains ? Color.thAccent.opacity(0.55) : Color.clear, lineWidth: 0.9)
-                    .allowsHitTesting(false)
+            .background(
+                TVGlassSurface(
+                    shape: RoundedRectangle(cornerRadius: TVGlassStyle.radius, style: .continuous),
+                    prominent: contains
+                )
             )
         }
-        .buttonStyle(TVCardButtonStyle(radius: 22, scale: 1.03)).focusEffectDisabled()
+        .buttonStyle(TVCardButtonStyle(radius: TVGlassStyle.radius, scale: 1.03)).focusEffectDisabled()
     }
 }

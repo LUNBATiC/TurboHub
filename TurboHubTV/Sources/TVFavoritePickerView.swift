@@ -81,8 +81,10 @@ struct TVFavoritePickerView: View {
                                                     .padding(.horizontal, 18)
                                                     .frame(height: 48)
                                                     .background(
-                                                        Color.white.opacity(index == lineIndex ? 0.16 : 0.06),
-                                                        in: Capsule(style: .continuous)
+                                                        TVGlassSurface(
+                                                            shape: Capsule(style: .continuous),
+                                                            prominent: index == lineIndex
+                                                        )
                                                     )
                                             }
                                             .buttonStyle(TVCardButtonStyle(radius: 24, scale: 1.04)).focusEffectDisabled()
@@ -144,10 +146,15 @@ struct TVFavoritePickerView: View {
                 Spacer()
                 Text(active ? "已收藏" : "收藏")
                     .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(Color.white.opacity(active ? 1 : 0.8))
+                    .foregroundStyle(Color.white)
                     .padding(.horizontal, 16)
                     .frame(height: 40)
-                    .background(Color.white.opacity(active ? 0.16 : 0.07), in: Capsule(style: .continuous))
+                    .background(
+                        TVGlassSurface(
+                            shape: Capsule(style: .continuous),
+                            prominent: active
+                        )
+                    )
             }
             .padding(22)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -190,12 +197,10 @@ struct TVFavoritePickerView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                Color.white.opacity(favorited ? 0.12 : 0.045),
-                in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color.white.opacity(favorited ? 0.65 : 0.10), lineWidth: favorited ? 1.4 : 0.7)
+                TVGlassSurface(
+                    shape: RoundedRectangle(cornerRadius: TVGlassStyle.radius, style: .continuous),
+                    prominent: favorited
+                )
             )
         }
         .buttonStyle(TVCardButtonStyle(radius: 18, scale: 1.035)).focusEffectDisabled()

@@ -224,7 +224,7 @@ struct TVHomeView: View {
                 ScrollViewReader { reader in
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 0) {
-                            heroSection(session: session, width: geometry.size.width, height: geometry.size.height * 0.75)
+                            heroSection(session: session, width: geometry.size.width, height: geometry.size.height * 0.90)
                                 .id("home-top")
 
                             if session.isLoading && session.items.isEmpty && !session.hasLoadedSite {
@@ -494,9 +494,16 @@ struct TVHomeView: View {
                         heroRatingsRow(item: item, siteKey: siteKey)
                             .frame(height: 26, alignment: .leading)
                     }
-                    .padding(.leading, 52)
+                    .padding(20)
+                    .background(
+                        TVGlassSurface(
+                            shape: RoundedRectangle(cornerRadius: TVGlassStyle.radius, style: .continuous),
+                            forcedFocused: heroFocused
+                        )
+                    )
+                    .padding(.leading, 40)
                     .padding(.trailing, 60)
-                    .padding(.bottom, 48)
+                    .padding(.bottom, 40)
                     .id(item.id)
                     .transition(.opacity)
                     .animation(.easeInOut(duration: 0.35), value: item.id)
@@ -760,7 +767,7 @@ private struct TVLibraryAvatar: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.48)
+            TVGlassSurface(shape: Circle())
             if let icon = session.library.metadata?.iconURL,
                let url = ImageURL.resolve(icon, origin: nil) {
                 AsyncImage(url: url) { phase in
@@ -776,7 +783,6 @@ private struct TVLibraryAvatar: View {
         }
         .frame(width: 48, height: 48)
         .clipShape(Circle())
-        .overlay(Circle().strokeBorder(Color.white.opacity(0.32), lineWidth: 1))
     }
 
     private var fallback: some View {
@@ -831,7 +837,9 @@ private struct TVHistoryCard: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
                         .frame(height: 28)
-                        .background(.black.opacity(0.65), in: Capsule())
+                        .background(
+                            TVGlassSurface(shape: Capsule(style: .continuous))
+                        )
                         .padding(12)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
@@ -848,22 +856,30 @@ private struct TVHistoryCard: View {
                     .padding(.bottom, 12)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .modifier(TVLift(radius: 16, scale: 1.10))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.itemTitle)
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.45), radius: 3, x: 0, y: 1)
                     .lineLimit(1)
                 Text("继续观看 · \(siteName.isEmpty ? entry.lineName : siteName) · \(entry.episodeName)")
                     .font(.system(size: 16))
-                    .foregroundStyle(.white.opacity(0.68))
+                    .foregroundStyle(.white.opacity(0.76))
                     .lineLimit(1)
             }
             .padding(.top, 12)
-            .offset(y: focused ? 18 : 0)
-            .animation(.easeOut(duration: 0.2), value: focused)
+            .padding(.horizontal, 4)
         }
+        .padding(8)
+        .background(
+            TVGlassSurface(
+                shape: RoundedRectangle(cornerRadius: TVGlassStyle.radius, style: .continuous),
+                forcedFocused: focused
+            )
+        )
+        .scaleEffect(focused ? 1.05 : 1)
+        .animation(.easeOut(duration: 0.2), value: focused)
     }
 }
