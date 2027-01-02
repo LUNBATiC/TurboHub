@@ -1,6 +1,7 @@
 import SwiftUI
 
-struct TVHomeView: View {
+#if false
+struct TVLegacyHomeView: View {
     @Environment(AppModel.self) private var app
     @Environment(TVCompanionServer.self) private var companion
     @State private var showSitePicker = false
@@ -24,7 +25,7 @@ struct TVHomeView: View {
 
     var body: some View {
         ZStack {
-            TVHomeAmbientBackground()
+            TVAmbientBackground()
 
             if let session = app.session, app.activationError == nil {
                 browseContent(session: session)
@@ -455,7 +456,7 @@ struct TVHomeView: View {
                             TVPosterCard(item: item, siteKey: siteKey)
                                 .frame(width: 236)
                         }
-                        .buttonStyle(TVCardButtonStyle(radius: 24, scale: 1.055)).focusEffectDisabled()
+                        .buttonStyle(TVBareStyle())
                         .focused($focusedSectionItem, equals: "\(sectionKey)|\(item.id)")
                     }
                 }
@@ -488,7 +489,7 @@ struct TVHomeView: View {
                             )
                             .frame(width: 236)
                         }
-                        .buttonStyle(TVCardButtonStyle(radius: 24, scale: 1.055)).focusEffectDisabled()
+                        .buttonStyle(TVBareStyle())
                         .focused($focusedSectionItem, equals: "\(sectionKey)|\(entry.id.uuidString)")
                     }
                 }
@@ -526,7 +527,7 @@ struct TVHomeView: View {
                             )
                             .shadow(color: .black.opacity(0.16), radius: 10, x: 0, y: 5)
                     }
-                    .buttonStyle(TVCardButtonStyle(radius: 24, scale: 1.055)).focusEffectDisabled()
+                    .buttonStyle(TVBareStyle())
                     .focused($homeFocus, equals: .category(category.id))
                 }
             }
@@ -558,7 +559,7 @@ struct TVHomeView: View {
                     } label: {
                         TVPosterCard(item: item, siteKey: siteKey)
                     }
-                    .buttonStyle(TVCardButtonStyle(radius: 24, scale: 1.055)).focusEffectDisabled()
+                    .buttonStyle(TVBareStyle())
                     .focused($focusedSectionItem, equals: "grid|\(item.id)")
                 }
             }
@@ -590,6 +591,8 @@ struct TVHomeView: View {
         }
     }
 }
+
+#endif
 
 struct TVSitePickerSheet: View {
     let session: ActiveSession
@@ -742,6 +745,7 @@ struct TVSearchView: View {
             .padding(.top, 30)
         }
         .preferredColorScheme(.dark)
+        .focusEffectDisabled()
         .task(id: registrationFingerprint) {
             for site in search.sites where !site.items.isEmpty {
                 app.tvMetadata.register(
@@ -1189,7 +1193,7 @@ struct TVSearchView: View {
                 TVPosterCard(item: hit.item, siteKey: hit.siteKey)
                     .environment(\.posterOrigin, hit.posterOrigin ?? posterOrigin)
             }
-            .buttonStyle(TVCardButtonStyle(radius: 24, scale: 1.055)).focusEffectDisabled()
+            .buttonStyle(TVBareStyle())
 
             Button {
                 collectionTarget = collectionTargetForHit(hit)
@@ -1395,7 +1399,6 @@ struct TVHomeActionPanel: View {
                 .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.42), Color.white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.1)
         )
         .shadow(color: .black.opacity(0.34), radius: 30, x: 0, y: 16)
-        .defaultFocus($focused, .site)
         .onAppear {
             DispatchQueue.main.async {
                 focused = .site

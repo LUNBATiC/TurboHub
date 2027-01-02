@@ -13,6 +13,7 @@ struct TVPosterWallView: View {
     @State private var collectionTarget: TVCollectionPickerTarget?
     @State private var orderKeys: [String] = []
     @FocusState private var focusedEntryKey: String?
+    @State private var didInitialFocus = false
 
     private var entries: [TVPosterWallEntry] {
         let map = app.tvMetadata.wallEntries
@@ -72,7 +73,7 @@ struct TVPosterWallView: View {
 
     var body: some View {
         ZStack {
-            TVWallAmbientBackground()
+            TVAmbientBackground()
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 24) {
                     header
@@ -85,14 +86,17 @@ struct TVPosterWallView: View {
                             .foregroundStyle(Color.thSecondary)
                             .frame(maxWidth: .infinity, minHeight: 260)
                     } else {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 26, alignment: .top), count: columns), spacing: 30) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 42, alignment: .top), count: columns), spacing: 92) {
                             ForEach(filtered) { entry in
                                 Button {
                                     app.path.append(.detail(MediaRoute(siteKey: entry.siteKey, item: entry.item)))
                                 } label: {
-                                    wallCard(entry)
+                                    TVPosterCard(item: entry.item, siteKey: entry.siteKey, source: entry.siteName, captionLift: 56)
+                                        .environment(\.posterOrigin, entry.libraryID == app.session?.libraryID ? app.session?.posterOrigin : nil)
                                 }
-                                .buttonStyle(TVCardButtonStyle(radius: 22, scale: 1.03))
+                                .buttonStyle(TVBareStyle())
+                                .opacity(focusedEntryKey == nil || focusedEntryKey == entry.key ? 1 : 0.85)
+                                .zIndex(focusedEntryKey == entry.key ? 1 : 0)
                                 .focusEffectDisabled()
                                 .focused($focusedEntryKey, equals: entry.key)
                                 .contextMenu {
@@ -121,8 +125,15 @@ struct TVPosterWallView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .focusEffectDisabled()
         .task { syncOrder() }
-        .onChange(of: app.tvMetadata.wallEntries.count) { _, _ in syncOrder() }
+        .onChange(of: Set(app.tvMetadata.wallEntries.keys)) { _, _ in syncOrder() }
+        .task(id: filtered.first?.key) {
+            guard !didInitialFocus, let first = filtered.first?.key else { return }
+            didInitialFocus = true
+            try? await Task.sleep(nanoseconds: 160_000_000)
+            if focusedEntryKey == nil { focusedEntryKey = first }
+        }
         .sheet(item: $editingEntry) { entry in
             TVPosterEditorView(entry: entry)
                 .environment(app)
