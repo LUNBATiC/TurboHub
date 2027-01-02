@@ -366,10 +366,12 @@ function normalizeHeaderMap(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return out;
   for (const [rawKey, rawValue] of Object.entries(input)) {
     const key = String(rawKey || '').trim().toLowerCase();
-    if (!key) continue;
+    if (!key || !/^[!#$%&'*+\-.^_`|~0-9a-z]+$/.test(key)) continue;
     if (['host', 'connection', 'content-length', 'transfer-encoding', 'keep-alive', 'upgrade'].includes(key)) continue;
     if (rawValue === undefined || rawValue === null) continue;
-    out[key] = String(rawValue);
+    const value = String(rawValue).replace(/[\r\n]+/g, ' ').trim();
+    if (!value) continue;
+    out[key] = value;
   }
   return out;
 }
@@ -388,22 +390,117 @@ function decodeProxyPstState(rawUrl) {
       if (match) pst = match[1];
     }
     if (!pst) return null;
-    let text = String(pst).trim();
-    for (let attempt = 0; attempt < 3; attempt++) {
+    const text = String(pst).trim();
+    const variants = new Set();
+    const addVariants = value => {
+      if (!value) return;
+      const trimmed = String(value).trim();
+      if (!trimmed) return;
+      variants.add(trimmed);
+      if (trimmed.includes(' ')) variants.add(trimmed.replace(/ /g, '+'));
+    };
+    addVariants(text);
+    let decodedText = text;
+    for (let round = 0; round < 2; round++) {
       try {
-        const cleaned = text.replace(/=+$/, '');
-        const state = JSON.parse(Buffer.from(cleaned, 'base64url').toString('utf8'));
-        if (state && typeof state === 'object' && state.url) {
-          return { url: String(state.url), headers: normalizeHeaderMap(state.headers || {}) };
-        }
-      } catch { }
-      let decoded = text;
-      try { decoded = decodeURIComponent(text); } catch { }
-      if (decoded === text) break;
-      text = decoded;
+        const next = decodeURIComponent(decodedText);
+        if (next === decodedText) break;
+        decodedText = next;
+        addVariants(decodedText);
+      } catch { break; }
+    }
+    for (const candidate of variants) {
+      const cleaned = candidate.replace(/\s+/g, '').replace(/=+$/, '');
+      if (!cleaned) continue;
+      for (const encoding of ['base64url', 'base64']) {
+        try {
+          const state = JSON.parse(Buffer.from(cleaned, encoding).toString('utf8'));
+          if (state && typeof state === 'object') {
+            const rawUpstream = state.url ?? state.u ?? state.link;
+            if (rawUpstream) {
+              return {
+                url: normalizeUpstreamURL(rawUpstream),
+                headers: normalizeHeaderMap(state.headers || state.header || {})
+              };
+            }
+          }
+        } catch { }
+      }
     }
     return null;
   } catch { return null; }
+}
+
+function normalizeUpstreamURL(raw) {
+  let text = String(raw || '').trim();
+  if (!text) return '';
+  text = text.replace(/&amp;/gi, '&');
+  if (text.startsWith('//')) text = 'https:' + text;
+  try {
+    const parsed = new URL(text);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.toString();
+  } catch { }
+  return '';
+}
+
+function isBaiduHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  return /(^|\.)(baidu\.com|baidupcs\.com|bdstatic\.com|baidustatic\.com|bcebos\.com)$/.test(host);
+}
+
+const BAIDU_NETDISK_UA = 'netdisk;P2SP;2.2.60.26';
+const BAIDU_BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+
+function loadBaiduProfileCredentials() {
+  const profileDir = activeProfile || root;
+  let cookie = '';
+  let userAgent = '';
+  const visit = (node, pathParts, depth) => {
+    if (!node || typeof node !== 'object' || depth > 6) return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item, pathParts, depth + 1);
+      return;
+    }
+    for (const [rawKey, rawValue] of Object.entries(node)) {
+      const key = String(rawKey || '').toLowerCase();
+      const nextPath = pathParts.concat(key);
+      const inBaidu = nextPath.some(part => part.includes('baidu'));
+      if (typeof rawValue === 'string') {
+        const value = rawValue.trim();
+        if (!value) continue;
+        if (inBaidu && !cookie && (key.includes('cookie') || (key.includes('baidu') && value.includes('=') && value.length > 16))) {
+          if (value.includes('=')) cookie = value;
+        }
+        if (inBaidu && !userAgent && (key === 'ua' || key.endsWith('.ua') || key.includes('user-agent') || key.includes('useragent'))) {
+          userAgent = value;
+        }
+      } else if (rawValue && typeof rawValue === 'object') {
+        visit(rawValue, nextPath, depth + 1);
+      }
+    }
+  };
+  for (const name of ['wexfnwconfig.json', 'env.json']) {
+    if (cookie && userAgent) break;
+    let parsed = null;
+    try { parsed = JSON.parse(fs.readFileSync(path.join(profileDir, name), 'utf8')); } catch { continue; }
+    if (!parsed || typeof parsed !== 'object') continue;
+    if (parsed.pan && typeof parsed.pan === 'object') visit(parsed.pan, ['pan'], 0);
+    if (!cookie) visit(parsed, [], 0);
+  }
+  return { cookie, userAgent };
+}
+
+function enhanceBaiduHeaders(base, session, overrideUA) {
+  const out = { ...(base || {}) };
+  const existingUA = String(out['user-agent'] || '').trim();
+  if (overrideUA) {
+    if (existingUA !== overrideUA) out['user-agent'] = overrideUA;
+  } else if (!existingUA) {
+    out['user-agent'] = String(session?.baiduUserAgent || '').trim() || BAIDU_NETDISK_UA;
+  }
+  if (!String(out.referer || '').trim()) out.referer = 'https://pan.baidu.com/';
+  if (!String(out.cookie || '').trim() && session?.baiduCookie) out.cookie = session.baiduCookie;
+  return out;
 }
 
 function sanitizeMediaName(name, fallback = 'video') {
@@ -432,7 +529,7 @@ function cleanupMediaSessions() {
   }
 }
 
-function createMediaSession({ url, headers, fallbackHeaders, filename, backupURL = '' }) {
+function createMediaSession({ url, headers, fallbackHeaders, filename, backupURL = '', baidu = false, baiduCookie = '', baiduUserAgent = '' }) {
   cleanupMediaSessions();
   const id = crypto.randomBytes(16).toString('hex');
   const session = {
@@ -441,6 +538,9 @@ function createMediaSession({ url, headers, fallbackHeaders, filename, backupURL
     headers: normalizeHeaderMap(headers),
     fallbackHeaders: normalizeHeaderMap(fallbackHeaders),
     backupURL: String(backupURL || ''),
+    baidu: Boolean(baidu),
+    baiduCookie: String(baiduCookie || ''),
+    baiduUserAgent: String(baiduUserAgent || ''),
     filename: sanitizeMediaName(filename),
     createdAt: Date.now(),
     lastAccess: Date.now(),
@@ -510,7 +610,6 @@ function forwardMediaRequest(req, res, session) {
   res.on('finish', release);
 
   const rangeHeader = req.headers.range;
-  let backupTried = false;
   function sendFailure(status, message) {
     if (res.destroyed) return;
     if (res.headersSent) {
@@ -522,122 +621,214 @@ function forwardMediaRequest(req, res, session) {
     res.end(message);
   }
 
-  function attemptBackup(reason) {
-    if (backupTried || !session.backupURL || session.backupURL === session.url) return false;
-    backupTried = true;
+  const candidates = [];
+  const seenCandidates = new Set();
+  const addCandidate = (url, headerBase, options = {}) => {
+    if (!url) return;
+    const headers = normalizeHeaderMap(headerBase || {});
+    const headAsRange = Boolean(options.headAsRange);
+    const ignoreRange = Boolean(options.ignoreRange);
+    const signature = [url, headAsRange ? 'HEAD-GET' : method, ignoreRange ? 'no-range' : 'range', JSON.stringify(headers)].join('|');
+    if (seenCandidates.has(signature)) return;
+    seenCandidates.add(signature);
+    candidates.push({ url, headers, headAsRange, ignoreRange });
+  };
+
+  let primaryHost = '';
+  try { primaryHost = new URL(session.url).hostname; } catch { }
+  const primaryIsLoopback = isLoopbackHost(primaryHost);
+  const primaryHeaders = primaryIsLoopback
+    ? { ...(session.headers || {}) }
+    : { ...(session.fallbackHeaders || {}), ...(session.headers || {}) };
+  addCandidate(session.url, primaryHeaders);
+  if (session.baidu) {
+    addCandidate(session.url, enhanceBaiduHeaders(primaryHeaders, session, null));
+    addCandidate(session.url, enhanceBaiduHeaders(primaryHeaders, session, BAIDU_BROWSER_UA));
+  }
+  if (session.backupURL && session.backupURL !== session.url) {
+    const backupHeaders = { ...(session.headers || {}) };
+    addCandidate(session.backupURL, backupHeaders);
+    if (session.baidu) {
+      addCandidate(session.backupURL, enhanceBaiduHeaders(backupHeaders, session, null));
+      addCandidate(session.backupURL, enhanceBaiduHeaders(backupHeaders, session, BAIDU_BROWSER_UA));
+    }
+  }
+  if (method === 'HEAD' && session.baidu) {
+    for (const candidate of candidates.slice()) {
+      addCandidate(candidate.url, candidate.headers, { headAsRange: true, ignoreRange: candidate.ignoreRange });
+    }
+  }
+
+  let currentReq = null;
+  let lastFailure = '';
+  let responseFinished = false;
+  res.on('finish', () => { responseFinished = true; });
+  res.on('close', () => {
+    responseFinished = true;
+    if (!res.writableEnded) { try { currentReq?.destroy(); } catch { } }
+  });
+  req.on('aborted', () => { try { currentReq?.destroy(); } catch { } });
+
+  function retryNext(index, reason) {
+    if (index + 1 >= candidates.length) return false;
+    const next = candidates[index + 1];
     let host = 'unknown';
-    try { host = new URL(session.backupURL).host; } catch { }
-    log(`MEDIA fallback ${session.id.slice(0, 8)} ${reason} -> ${host}`);
-    attempt(session.backupURL, 0);
+    try { host = new URL(next.url).host; } catch { }
+    log(`MEDIA retry ${session.id.slice(0, 8)} ${reason} -> candidate ${index + 2}/${candidates.length} ${host}`);
+    attempt(index + 1, next.url, 0);
     return true;
   }
 
-  function attempt(targetURL, hops) {
+  function attempt(index, targetURL, hops) {
+    const candidate = candidates[index];
+    if (!candidate) {
+      sendFailure(502, lastFailure || '媒体代理请求失败');
+      return;
+    }
     let parsed;
-    try { parsed = new URL(targetURL); } catch { sendFailure(502, '无效的媒体地址'); return; }
+    try { parsed = new URL(targetURL); } catch {
+      lastFailure = '无效的媒体地址';
+      if (retryNext(index, 'invalid url')) return;
+      sendFailure(502, '无效的媒体地址');
+      return;
+    }
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      lastFailure = '不支持的媒体协议';
+      if (retryNext(index, 'unsupported protocol')) return;
       sendFailure(502, '不支持的媒体协议');
       return;
     }
-    const targetIsLoopback = isLoopbackHost(parsed.hostname);
-    const headers = {};
-    if (hops > 0 || !targetIsLoopback) {
-      Object.assign(headers, session.fallbackHeaders || {});
-      Object.assign(headers, session.headers || {});
-    } else if (Object.keys(session.headers || {}).length > 0) {
-      Object.assign(headers, session.headers || {});
+    const headers = { ...candidate.headers };
+    const headProbe = method === 'HEAD' && candidate.headAsRange;
+    const upstreamMethod = headProbe ? 'GET' : method;
+    if (rangeHeader && !candidate.ignoreRange && !headers.range) {
+      headers.range = Array.isArray(rangeHeader) ? rangeHeader[0] : String(rangeHeader);
     }
-    if (rangeHeader && !headers.range) headers.range = Array.isArray(rangeHeader) ? rangeHeader[0] : String(rangeHeader);
+    if (headProbe && !headers.range) headers.range = 'bytes=0-0';
     if (!headers.accept) headers.accept = '*/*';
     if (!headers['accept-encoding']) headers['accept-encoding'] = 'identity';
 
     const lib = parsed.protocol === 'https:' ? https : http;
-    const upstreamReq = lib.request({
-      protocol: parsed.protocol,
-      hostname: parsed.hostname,
-      port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
-      path: (parsed.pathname || '/') + (parsed.search || ''),
-      method,
-      headers
-    }, upstreamRes => {
-      const status = upstreamRes.statusCode || 502;
-      if (status === 502 && !backupTried && session.backupURL && session.backupURL !== session.url) {
-        upstreamRes.resume();
-        if (attemptBackup('upstream 502')) return;
-      }
-      if ([301, 302, 303, 307, 308].includes(status) && upstreamRes.headers.location && hops < 5) {
-        upstreamRes.resume();
-        let nextURL = '';
-        try { nextURL = new URL(String(upstreamRes.headers.location), targetURL).toString(); } catch { }
-        if (!nextURL) {
-          if (attemptBackup('bad redirect')) return;
+    let upstreamReq;
+    try {
+      upstreamReq = lib.request({
+        protocol: parsed.protocol,
+        hostname: parsed.hostname,
+        port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
+        path: (parsed.pathname || '/') + (parsed.search || ''),
+        method: upstreamMethod,
+        headers
+      }, upstreamRes => {
+        const status = upstreamRes.statusCode || 502;
+        if (status >= 400 && status !== 416 && index + 1 < candidates.length) {
+          upstreamRes.resume();
+          retryNext(index, `upstream ${status}`);
+          return;
+        }
+        if ([301, 302, 303, 307, 308].includes(status) && upstreamRes.headers.location && hops < 5) {
+          upstreamRes.resume();
+          let nextURL = '';
+          try { nextURL = new URL(String(upstreamRes.headers.location), targetURL).toString(); } catch { }
+          if (nextURL) {
+            attempt(index, nextURL, hops + 1);
+            return;
+          }
+          lastFailure = '重定向地址无效';
+          if (retryNext(index, 'bad redirect')) return;
           sendFailure(502, '重定向地址无效');
           return;
         }
-        attempt(nextURL, hops + 1);
-        return;
-      }
-      const lowered = {};
-      for (const [key, value] of Object.entries(upstreamRes.headers || {})) lowered[key.toLowerCase()] = value;
-      const contentType = String(lowered['content-type'] || '').toLowerCase();
-      let pathIsHLS = false;
-      try { pathIsHLS = /\.m3u8$/i.test(parsed.pathname); } catch { }
-      if (method === 'GET' && (pathIsHLS || contentType.includes('mpegurl'))) {
-        const chunks = [];
-        let size = 0;
-        let oversized = false;
-        upstreamRes.on('data', chunk => {
-          if (oversized) return;
-          size += chunk.length;
-          if (size > 6 * 1024 * 1024) {
-            oversized = true;
-            chunks.length = 0;
-            return;
+        const lowered = {};
+        for (const [key, value] of Object.entries(upstreamRes.headers || {})) lowered[key.toLowerCase()] = value;
+        const contentType = String(lowered['content-type'] || '').toLowerCase();
+        let pathIsHLS = false;
+        try { pathIsHLS = /\.m3u8$/i.test(parsed.pathname); } catch { }
+        const forwarded = {};
+        for (const key of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified', 'cache-control', 'content-disposition', 'content-encoding', 'expires']) {
+          if (lowered[key] !== undefined) forwarded[key] = lowered[key];
+        }
+        if (!forwarded['accept-ranges'] && status === 206) forwarded['accept-ranges'] = 'bytes';
+        forwarded['access-control-allow-origin'] = '*';
+
+        if (headProbe && status >= 200 && status < 300) {
+          let outStatus = status;
+          if (status === 206) {
+            outStatus = 200;
+            const match = /bytes\s+\d+-\d+\/(\d+)/i.exec(String(lowered['content-range'] || ''));
+            if (match && match[1]) forwarded['content-length'] = match[1];
+            delete forwarded['content-range'];
+            forwarded['accept-ranges'] = 'bytes';
           }
-          chunks.push(chunk);
-        });
-        upstreamRes.on('end', () => {
-          if (res.headersSent || res.writableEnded || res.destroyed) return;
-          if (oversized) { sendFailure(502, 'HLS 播放列表过大'); return; }
-          const original = Buffer.concat(chunks).toString('utf8');
-          const rewritten = rewriteHlsPlaylist(original, parsed.toString(), session);
-          const payload = Buffer.from(rewritten, 'utf8');
-          res.writeHead(200, {
-            'content-type': 'application/vnd.apple.mpegurl; charset=utf-8',
-            'content-length': String(payload.length),
-            'cache-control': 'no-cache',
-            'access-control-allow-origin': '*'
+          res.writeHead(outStatus, forwarded);
+          res.end();
+          responseFinished = true;
+          try { upstreamRes.destroy(); } catch { }
+          return;
+        }
+
+        if (status >= 200 && status < 300 && method === 'GET' && (pathIsHLS || contentType.includes('mpegurl'))) {
+          const chunks = [];
+          let size = 0;
+          let oversized = false;
+          upstreamRes.on('data', chunk => {
+            if (oversized) return;
+            size += chunk.length;
+            if (size > 6 * 1024 * 1024) {
+              oversized = true;
+              chunks.length = 0;
+              return;
+            }
+            chunks.push(chunk);
           });
-          res.end(payload);
-        });
-        upstreamRes.on('error', error => sendFailure(502, '读取 HLS 播放列表失败：' + (error?.message || error)));
-        return;
-      }
-      const forwarded = {};
-      for (const key of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified', 'cache-control', 'content-disposition', 'content-encoding', 'expires']) {
-        if (lowered[key] !== undefined) forwarded[key] = lowered[key];
-      }
-      if (!forwarded['accept-ranges'] && status === 206) forwarded['accept-ranges'] = 'bytes';
-      forwarded['access-control-allow-origin'] = '*';
-      res.writeHead(status, forwarded);
-      if (method === 'HEAD' || status === 204 || status === 304) {
-        res.end();
-        upstreamRes.resume();
-        return;
-      }
-      upstreamRes.on('error', error => { if (!res.writableEnded) res.destroy(error); });
-      upstreamRes.pipe(res);
+          upstreamRes.on('end', () => {
+            if (res.headersSent || res.writableEnded || res.destroyed) return;
+            if (oversized) { sendFailure(502, 'HLS 播放列表过大'); return; }
+            const original = Buffer.concat(chunks).toString('utf8');
+            const rewritten = rewriteHlsPlaylist(original, parsed.toString(), session);
+            const payload = Buffer.from(rewritten, 'utf8');
+            res.writeHead(200, {
+              'content-type': 'application/vnd.apple.mpegurl; charset=utf-8',
+              'content-length': String(payload.length),
+              'cache-control': 'no-cache',
+              'access-control-allow-origin': '*'
+            });
+            res.end(payload);
+            responseFinished = true;
+          });
+          upstreamRes.on('error', error => sendFailure(502, '读取 HLS 播放列表失败：' + (error?.message || error)));
+          return;
+        }
+        res.writeHead(status, forwarded);
+        if (method === 'HEAD' || status === 204 || status === 304) {
+          res.end();
+          responseFinished = true;
+          upstreamRes.resume();
+          return;
+        }
+        upstreamRes.on('error', error => { if (!res.writableEnded) res.destroy(error); });
+        upstreamRes.pipe(res);
+      });
+    } catch (error) {
+      lastFailure = '媒体代理请求失败：' + (error?.message || error);
+      if (!res.headersSent && retryNext(index, 'request throw ' + (error?.code || error?.message))) return;
+      sendFailure(502, lastFailure);
+      return;
+    }
+    currentReq = upstreamReq;
+    upstreamReq.setTimeout(30000, () => {
+      try { upstreamReq.destroy(new Error('upstream timeout')); } catch { }
     });
     upstreamReq.on('error', error => {
-      if (!res.headersSent && attemptBackup('upstream error ' + (error?.code || error?.message))) return;
-      sendFailure(502, '媒体代理请求失败：' + (error?.message || error));
+      if (responseFinished) return;
+      if (res.headersSent) { try { res.destroy(error); } catch { } return; }
+      lastFailure = '媒体代理请求失败：' + (error?.message || error);
+      if (retryNext(index, 'upstream error ' + (error?.code || error?.message))) return;
+      sendFailure(502, lastFailure);
     });
-    res.on('close', () => { if (!res.writableEnded) { try { upstreamReq.destroy(); } catch { } } });
-    req.on('aborted', () => { try { upstreamReq.destroy(); } catch { } });
     upstreamReq.end();
   }
 
-  attempt(session.url, 0);
+  attempt(0, candidates[0]?.url || session.url, 0);
 }
 
 const mediaServer = http.createServer((req, res) => {
@@ -706,18 +897,32 @@ const controlServer = http.createServer(async (req, res) => {
       const pstState = decodeProxyPstState(target);
       let sessionURL = target;
       let backupURL = '';
-      if (pstState && /\/proxy\/baidu\//i.test(parsed.pathname || '')) {
-        sessionURL = pstState.url;
-        backupURL = target;
+      let isBaidu = /baidu/i.test(parsed.pathname || '') || isBaiduHost(parsed.hostname);
+      if (pstState && pstState.url) {
+        const pstURL = normalizeUpstreamURL(pstState.url);
+        if (pstURL) {
+          let pstHost = '';
+          try { pstHost = new URL(pstURL).hostname; } catch { }
+          if (isBaiduHost(pstHost)) isBaidu = true;
+          const pstIsLoopback = isLoopbackHost(pstHost);
+          if (isBaidu && !pstIsLoopback) {
+            sessionURL = pstURL;
+            backupURL = target;
+          }
+        }
       }
+      const profile = isBaidu ? loadBaiduProfileCredentials() : { cookie: '', userAgent: '' };
       const session = createMediaSession({
         url: sessionURL,
         headers: input.headers || {},
         fallbackHeaders: pstState ? pstState.headers : {},
         backupURL,
-        filename: input.filename || 'video'
+        filename: input.filename || 'video',
+        baidu: isBaidu,
+        baiduCookie: profile.cookie,
+        baiduUserAgent: profile.userAgent
       });
-      log(`MEDIA register ${session.id.slice(0, 8)} ${parsed.host} headers=${Object.keys(session.headers).length} pst=${pstState ? Object.keys(pstState.headers).length : 0}${backupURL ? ' direct=baidu' : ''}`);
+      log(`MEDIA register ${session.id.slice(0, 8)} ${parsed.host} headers=${Object.keys(session.headers).length} pst=${pstState ? Object.keys(pstState.headers).length : 0}${backupURL ? ' direct=baidu' : ''}${isBaidu ? ` baidu=1 cookie=${session.baiduCookie ? 1 : 0} ua=${session.baiduUserAgent ? 1 : 0}` : ''}`);
       reply(res, 200, { ok: true, url: mediaSessionURL(session), id: session.id });
       return;
     }
